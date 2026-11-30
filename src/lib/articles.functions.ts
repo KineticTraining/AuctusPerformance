@@ -57,10 +57,16 @@ export const listArticles = createServerFn({ method: "GET" }).handler(
           .select(
             "slug, title, excerpt, category, author, author_role, read_minutes, featured, published_at, sports",
           )
+          .neq("slug", "__auctus_site_config__")
           .order("published_at", { ascending: false });
 
         for (const row of data ?? []) {
-          if (LEGACY_FABRICATED_ARTICLE_SLUGS.has(row.slug)) continue;
+          if (
+            row.slug === "__auctus_site_config__" ||
+            LEGACY_FABRICATED_ARTICLE_SLUGS.has(row.slug)
+          ) {
+            continue;
+          }
           bySlug.set(row.slug, {
             ...row,
             category: normalizeArticleCategory(row.category),

@@ -166,6 +166,7 @@ function NutritionPage() {
   );
   const [selectedNutrient, setSelectedNutrient] = useState<NutrientEntry | null>(null);
   const [detailTab, setDetailTab] = useState<"summarized" | "indepth">("summarized");
+  const [phasesOpen, setPhasesOpen] = useState(false);
 
   const [busyPlan, setBusyPlan] = useState<PlanId | null>(null);
   const [externalUrl, setExternalUrl] = useState<{ label: string; url: string } | null>(null);
@@ -634,22 +635,54 @@ function NutritionPage() {
                   className="aspect-[16/9] w-full object-cover"
                 />
               </div>
-              {PROGRAM_PHASES.map((p) => (
-                <div key={p.phase} className="rounded-2xl border border-border bg-surface p-5">
-                  <p className="font-mono text-xs uppercase tracking-[0.14em] text-brand-amber">
-                    {p.phase}
-                  </p>
-                  <p className="mt-1 text-sm font-medium text-foreground">{p.focus}</p>
-                  <ul className="mt-3 space-y-1.5 text-xs text-muted-foreground">
-                    {p.deliverables.map((d) => (
-                      <li key={d} className="flex items-start gap-2">
-                        <span className="mt-1.5 size-1 shrink-0 rounded-full bg-brand-orange" />
-                        <span>{d}</span>
-                      </li>
+              <div className="rounded-2xl border border-border bg-surface">
+                <button
+                  type="button"
+                  aria-expanded={phasesOpen}
+                  onClick={() => setPhasesOpen((prev) => !prev)}
+                  className="flex min-h-13 w-full items-center justify-between gap-3 px-5 py-3.5 text-left transition-colors hover:bg-background/35"
+                >
+                  <div>
+                    <p className="font-mono text-xs uppercase tracking-[0.14em] text-brand-amber">
+                      Curriculum Breakdown (Weeks 1–8)
+                    </p>
+                    <p className="mt-0.5 text-xs text-muted-foreground">
+                      3 progressive training &amp; fueling phases
+                    </p>
+                  </div>
+                  <span className="inline-flex shrink-0 items-center gap-1.5 font-mono text-[0.68rem] uppercase tracking-[0.14em] text-muted-foreground">
+                    {phasesOpen ? "Hide" : "Expand"}
+                    {phasesOpen ? (
+                      <ChevronDown className="size-4 text-brand-amber" aria-hidden="true" />
+                    ) : (
+                      <ChevronRight className="size-4 text-brand-amber" aria-hidden="true" />
+                    )}
+                  </span>
+                </button>
+                {phasesOpen && (
+                  <div className="space-y-3 border-t border-border/70 p-4 sm:p-5">
+                    {PROGRAM_PHASES.map((p) => (
+                      <div
+                        key={p.phase}
+                        className="rounded-xl border border-border/80 bg-background/50 p-4"
+                      >
+                        <p className="font-mono text-xs uppercase tracking-[0.14em] text-brand-amber">
+                          {p.phase}
+                        </p>
+                        <p className="mt-1 text-sm font-medium text-foreground">{p.focus}</p>
+                        <ul className="mt-2.5 space-y-1.5 text-xs text-muted-foreground">
+                          {p.deliverables.map((d) => (
+                            <li key={d} className="flex items-start gap-2">
+                              <span className="mt-1.5 size-1 shrink-0 rounded-full bg-brand-orange" />
+                              <span>{d}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
                     ))}
-                  </ul>
-                </div>
-              ))}
+                  </div>
+                )}
+              </div>
             </div>
           </div>
         </div>
@@ -665,8 +698,7 @@ function NutritionPage() {
             </h2>
           </div>
           <p className="max-w-md text-sm font-light text-muted-foreground">
-            Processed securely via Stripe Checkout. Choose a one-time custom fueling blueprint, the
-            8-week cohort, or ongoing bi-weekly adjustments.
+            Custom fueling blueprints, the 8-week cohort, or bi-weekly coaching.
           </p>
         </div>
 

@@ -34,7 +34,7 @@ const FAQS: FaqItem[] = [
     id: "plans-limits",
     question: "What is Free vs. Pro?",
     answer:
-      "The 400+ exercise library, Latest Science, Nutrition reference, and sample demos are free. Pro adds workout saving, private notes, flagging, and higher video limits.",
+      "The 139-exercise library, Latest Science, Nutrition reference, and sample demos are free. Pro adds workout saving, private notes, flagging, and higher video limits.",
   },
 ];
 

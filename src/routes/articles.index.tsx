@@ -188,7 +188,9 @@ function ArticlesPage() {
         <div className="max-w-2xl">
           <span className="block h-[3px] w-16 bg-tricolor" aria-hidden="true" />
           <p className="eyebrow mt-5 text-brand-amber">Latest Science</p>
-          <h1 className="text-display mt-2.5 text-4xl sm:text-5xl">Research built for training.</h1>
+          <h1 className="text-display mt-2.5 text-4xl sm:text-5xl">
+            Research built for <span className="text-sunset">training.</span>
+          </h1>
           <p className="mt-3 text-sm font-light text-muted-foreground sm:text-base">
             Training, Recovery, and Nutrition—organized and rated.
           </p>

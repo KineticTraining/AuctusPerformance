@@ -1,30 +1,46 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { createFileRoute } from "@tanstack/react-router";
+import { useServerFn } from "@tanstack/react-start";
 import {
-  ArrowRight,
   Check,
-  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   Dumbbell,
-  Eye,
+  Info,
+  Pencil,
   Play,
   Plus,
   RotateCcw,
   Search,
   SlidersHorizontal,
+  Trash2,
   X,
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 
-import { PageWithOutline, type OutlineSection } from "@/components/site/page-outline";
-import { WorkingOnCard } from "@/components/site/working-on-card";
 import { WorkspaceTabs } from "@/components/site/workspace-tabs";
+import { AdminExerciseEditorDialog } from "@/components/training/admin-exercise-editor-dialog";
+import { AdminSiteEditorDialog } from "@/components/training/admin-site-editor-dialog";
+import {
+  AnatomicalBodyExplorer,
+  MuscleBreakdownDrawer,
+} from "@/components/training/anatomical-body-explorer";
 import { ExerciseDetailDialog } from "@/components/training/exercise-detail-dialog";
+import { MuscleHierarchyBrowser } from "@/components/training/muscle-hierarchy-browser";
 import {
   WorkoutBuilderPanel,
   type SavedWorkoutSession,
   type WorkoutItem,
 } from "@/components/training/workout-builder-panel";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -38,11 +54,16 @@ import { Label } from "@/components/ui/label";
 import {
   Select,
   SelectContent,
+  SelectGroup,
   SelectItem,
+  SelectLabel,
+  SelectSeparator,
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { useAdmin } from "@/hooks/use-admin";
 import { useAuth } from "@/hooks/use-auth";
+import { useSiteConfig } from "@/hooks/use-site-config";
 import {
   AUCTUS_STATE_EVENT,
   loadLocalExerciseNotes,
@@ -52,57 +73,100 @@ import {
   type PreviewTier,
 } from "@/lib/athlete-notes";
 import {
-  BODY_PART_FILTERS,
-  CATEGORY_SUMMARIES,
+  EXERCISE_IMAGE_REMOVED_SENTINEL,
+  EXERCISE_IMAGES_EVENT,
+  getAdminRequestAuth,
+  loadLocalCustomExerciseImages,
+  mergeExerciseImages,
+  writeLocalCustomExerciseImages,
+} from "@/lib/exercise-images";
+import {
+  customExerciseImagesQuery,
+  removeCustomExerciseImageFn,
+  saveCustomExerciseImageFn,
+} from "@/lib/exercise-images.functions";
+import {
+  EXERCISE_OVERRIDES_EVENT,
+  loadLocalExerciseOverrides,
+  mergeExerciseOverrides,
+  writeLocalExerciseOverrides,
+  type ExerciseOverride,
+  type ExerciseOverrideMap,
+} from "@/lib/exercise-overrides";
+import {
+  resetExerciseOverrideFn,
+  saveExerciseOverrideFn,
+} from "@/lib/exercise-overrides.functions";
+import {
+  buildEffectiveExercises,
+  writeLocalSiteConfig,
+  type CustomFilterOptions,
+  type FilterGuidanceMap,
+  type SiteAdminConfig,
+} from "@/lib/site-config";
+import {
+  deleteCatalogExerciseFn,
+  restoreCatalogExerciseFn,
+  saveCustomFiltersFn,
+  saveFilterGuidanceFn,
+  saveUiLabelsFn,
+  upsertCustomExerciseFn,
+} from "@/lib/site-config.functions";
+import {
   computeExercisePrescription,
   EQUIPMENT_FILTERS,
-  EXERCISE_CATEGORIES,
   filterAndSortExercises,
-  PRIMARY_MUSCLE_GROUPS,
-  SORT_OPTIONS,
-  TRAINING_AGE_GROUPS,
+  getExerciseJointActionLabel,
+  getMuscleAnatomy,
+  matchesPurposeFilter,
+  PURPOSE_CARE_GOAL_OPTIONS,
+  PURPOSE_SPORT_OPTIONS,
   TRAINING_EXERCISES,
-  TRAINING_EXPERIENCE_LEVELS,
-  TRAINING_SPORTS,
-  UPPER_BODY_PART_FILTERS,
   type ExerciseEntry,
-  type ExerciseSortOption,
+  type HierarchySelection,
   type PrescriptionContext,
 } from "@/lib/training";
 import { cn } from "@/lib/utils";
 
 const ACTIVE_WORKOUT_STORAGE_KEY = "auctus_workout_builder_v1";
 const SAVED_WORKOUTS_STORAGE_KEY = "auctus_saved_workouts_v1";
-const INITIAL_VISIBLE_COUNT = 18;
+const INITIAL_VISIBLE_COUNT = 24;
+const GRID_PAGE_SIZE = 4;
+
+type TrainingSectionTab = "muscle-map" | "exercises";
 
 const DEMO_EXERCISE_NAMES = [
-  "Back Squat (High-Bar, Low-Bar)",
-  "Depth Jump (Drop Jump)",
+  "Barbell Back Squat (High-Bar)",
+  "Box Jump",
   "Nordic Hamstring Curl",
-  "Copenhagen Plank",
+  "Side Plank",
 ] as const;
 
-const TRAINING_OUTLINE: OutlineSection[] = [
-  { id: "training-overview", label: "Overview" },
-  { id: "training-focus", label: "Current Focus" },
-  { id: "training-filters", label: "Filters" },
-  { id: "training-library", label: "Exercises" },
-  { id: "training-builder", label: "Workout Builder" },
-];
-
 export const Route = createFileRoute("/training")({
+  validateSearch: (
+    s: Record<string, unknown>,
+  ): { tab?: TrainingSectionTab | undefined; muscle?: string | undefined } => ({
+    tab:
+      s["tab"] === "exercises" || s["tab"] === "recommendations"
+        ? "exercises"
+        : s["tab"] === "muscle-map"
+          ? "muscle-map"
+          : undefined,
+    muscle: typeof s["muscle"] === "string" && s["muscle"] ? s["muscle"] : undefined,
+  }),
   head: () => ({
     meta: [
-      { title: "Training & Workout Builder — Auctus Performance" },
+      { title: "Training & Anatomical Explorer — Auctus Performance" },
       {
         name: "description",
         content:
-          "Browse 400+ exercises with Muscle Groups dropdown filtering (Legs, Arms, Core, Full-Body), smart prescriptions, and a clean workout builder.",
+          "Explore 139 curated exercises on a realistic 3D anatomical muscle map with Equipment Level and Purpose filters, muscle breakdowns, and realistic progressions.",
       },
       { property: "og:title", content: "Training & Workout Builder — Auctus Performance" },
       {
         property: "og:description",
-        content: "Filter exercises by muscle group, equipment, age, level, and sport.",
+        content:
+          "Filter exercises by muscle group, Equipment Level, and Purpose (sports, tendonitis, joint care, and performance goals).",
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
@@ -119,28 +183,71 @@ function createUid(): string {
 }
 
 function TrainingPage() {
+  const searchParams = Route.useSearch();
   const { session } = useAuth();
+  const { isAdmin } = useAdmin();
+  const queryClient = useQueryClient();
 
+  const {
+    config: siteConfig,
+    storageBackend,
+    exercises: siteConfiguredExercises,
+    filterOptions,
+    labels,
+    label,
+  } = useSiteConfig();
+
+  const imagesQuery = useQuery(customExerciseImagesQuery());
+  const saveImageMutationFn = useServerFn(saveCustomExerciseImageFn);
+  const removeImageMutationFn = useServerFn(removeCustomExerciseImageFn);
+  const saveOverrideMutationFn = useServerFn(saveExerciseOverrideFn);
+  const resetOverrideMutationFn = useServerFn(resetExerciseOverrideFn);
+  const upsertExerciseMutationFn = useServerFn(upsertCustomExerciseFn);
+  const deleteExerciseMutationFn = useServerFn(deleteCatalogExerciseFn);
+  const restoreExerciseMutationFn = useServerFn(restoreCatalogExerciseFn);
+  const saveCustomFiltersMutationFn = useServerFn(saveCustomFiltersFn);
+  const saveFilterGuidanceMutationFn = useServerFn(saveFilterGuidanceFn);
+  const saveUiLabelsMutationFn = useServerFn(saveUiLabelsFn);
+
+  const [trainingTab, setTrainingTab] = useState<TrainingSectionTab>(
+    searchParams.tab ?? "muscle-map",
+  );
   const [search, setSearch] = useState("");
-  const [category, setCategory] = useState("All");
-  const [bodyPart, setBodyPart] = useState("All");
-  const [equipment, setEquipment] = useState("All");
-  const [ageGroup, setAgeGroup] = useState("All");
-  const [experienceLevel, setExperienceLevel] = useState("All");
-  const [sport, setSport] = useState("All");
-  const [sortBy, setSortBy] = useState<ExerciseSortOption>("category");
-  const [visibleLimit, setVisibleLimit] = useState(INITIAL_VISIBLE_COUNT);
-  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [bodyPart, setBodyPart] = useState(searchParams.muscle ?? "Quads");
+  const [equipmentLevelFilter, setEquipmentLevelFilter] = useState("All");
+  const [purposeFilter, setPurposeFilter] = useState("All");
+  const [hierarchySelection, setHierarchySelection] = useState<HierarchySelection | null>(null);
+  const [gridOffset, setGridOffset] = useState(0);
 
-  const [mobilePanel, setMobilePanel] = useState<"library" | "builder">("library");
+  const [visibleLimit, setVisibleLimit] = useState(INITIAL_VISIBLE_COUNT);
+  const [filterInfoOpen, setFilterInfoOpen] = useState(false);
+
+  const [builderOpen, setBuilderOpen] = useState(false);
   const [inspectedExercise, setInspectedExercise] = useState<ExerciseEntry | null>(null);
+  const [editingExercise, setEditingExercise] = useState<ExerciseEntry | null>(null);
+  const [createDialogOpen, setCreateDialogOpen] = useState(false);
+  const [siteEditorOpen, setSiteEditorOpen] = useState(false);
 
   const [workoutTitle, setWorkoutTitle] = useState("Training Session");
   const [workoutItems, setWorkoutItems] = useState<WorkoutItem[]>([]);
   const [savedWorkouts, setSavedWorkouts] = useState<SavedWorkoutSession[]>([]);
   const [privateNotes, setPrivateNotes] = useState<Record<string, string>>({});
+  const [localImageOverrides, setLocalImageOverrides] = useState<Record<string, string>>({});
+  const [localExerciseOverrides, setLocalExerciseOverrides] = useState<ExerciseOverrideMap>({});
+  const [imageBusy, setImageBusy] = useState(false);
+  const [overrideBusy, setOverrideBusy] = useState(false);
   const [previewTier, setPreviewTier] = useState<PreviewTier>("free");
   const [hydrated, setHydrated] = useState(false);
+
+  // Sync URL search params when arriving from Home Page router
+  useEffect(() => {
+    if (searchParams.tab) {
+      setTrainingTab(searchParams.tab);
+    }
+    if (searchParams.muscle) {
+      setBodyPart(searchParams.muscle);
+    }
+  }, [searchParams.tab, searchParams.muscle]);
 
   useEffect(() => {
     try {
@@ -164,6 +271,8 @@ function TrainingPage() {
         ...(remoteNotes && typeof remoteNotes === "object" ? remoteNotes : {}),
         ...loadLocalExerciseNotes(),
       });
+      setLocalImageOverrides(loadLocalCustomExerciseImages());
+      setLocalExerciseOverrides(loadLocalExerciseOverrides());
       setPreviewTier(loadPreviewTier());
     } catch {
       // Ignore malformed localStorage entries
@@ -172,9 +281,311 @@ function TrainingPage() {
     }
 
     const syncTier = () => setPreviewTier(loadPreviewTier());
+    const syncImages = () => setLocalImageOverrides(loadLocalCustomExerciseImages());
+    const syncOverrides = () => setLocalExerciseOverrides(loadLocalExerciseOverrides());
     window.addEventListener(AUCTUS_STATE_EVENT, syncTier);
-    return () => window.removeEventListener(AUCTUS_STATE_EVENT, syncTier);
+    window.addEventListener(EXERCISE_IMAGES_EVENT, syncImages);
+    window.addEventListener(EXERCISE_OVERRIDES_EVENT, syncOverrides);
+    return () => {
+      window.removeEventListener(AUCTUS_STATE_EVENT, syncTier);
+      window.removeEventListener(EXERCISE_IMAGES_EVENT, syncImages);
+      window.removeEventListener(EXERCISE_OVERRIDES_EVENT, syncOverrides);
+    };
   }, [session?.user?.id, session?.user?.user_metadata]);
+
+  const customExerciseImages = useMemo(
+    () => mergeExerciseImages(imagesQuery.data?.images ?? {}, localImageOverrides),
+    [imagesQuery.data?.images, localImageOverrides],
+  );
+
+  const mergedOverrides = useMemo(
+    () => mergeExerciseOverrides(siteConfig.overrides, localExerciseOverrides),
+    [siteConfig.overrides, localExerciseOverrides],
+  );
+
+  const effectiveExercises = useMemo(() => {
+    const mergedConfig: SiteAdminConfig = {
+      ...siteConfig,
+      overrides: mergedOverrides,
+    };
+    return siteConfiguredExercises.length > 0 || siteConfig.deletedExerciseIds.length > 0
+      ? buildEffectiveExercises(TRAINING_EXERCISES, mergedConfig)
+      : siteConfiguredExercises;
+  }, [siteConfig, mergedOverrides, siteConfiguredExercises]);
+
+  const exerciseLookup = useMemo(
+    () => new Map(effectiveExercises.map((ex) => [ex.id, ex])),
+    [effectiveExercises],
+  );
+
+  const equipmentFilterChoices = useMemo(() => {
+    const base: string[] = [...EQUIPMENT_FILTERS];
+    for (const custom of siteConfig.customFilters.equipment) {
+      if (!base.includes(custom)) base.push(custom);
+    }
+    return base;
+  }, [siteConfig.customFilters.equipment]);
+
+  const customSportPurposeChoices = useMemo(
+    () =>
+      siteConfig.customFilters.sports.filter(
+        (sp) =>
+          !PURPOSE_SPORT_OPTIONS.includes(sp as (typeof PURPOSE_SPORT_OPTIONS)[number]) &&
+          !PURPOSE_CARE_GOAL_OPTIONS.includes(sp as (typeof PURPOSE_CARE_GOAL_OPTIONS)[number]),
+      ),
+    [siteConfig.customFilters.sports],
+  );
+
+  const deletedBuiltInExercises = useMemo(
+    () => TRAINING_EXERCISES.filter((ex) => siteConfig.deletedExerciseIds.includes(ex.id)),
+    [siteConfig.deletedExerciseIds],
+  );
+
+  function syncSiteConfigClient(nextConfig: SiteAdminConfig, backend?: "supabase" | "local") {
+    writeLocalSiteConfig(nextConfig);
+    queryClient.setQueryData(["site-admin-config"], {
+      config: nextConfig,
+      storageBackend: backend ?? storageBackend,
+    });
+  }
+
+  async function handleSaveCustomImage(exerciseId: string, imageDataUrl: string) {
+    setImageBusy(true);
+    try {
+      const nextLocal = { ...loadLocalCustomExerciseImages(), [exerciseId]: imageDataUrl };
+      writeLocalCustomExerciseImages(nextLocal);
+      setLocalImageOverrides(nextLocal);
+
+      const auth = await getAdminRequestAuth();
+      const res = await saveImageMutationFn({
+        data: {
+          exerciseId,
+          imageDataUrl,
+          ...(auth.adminToken ? { adminToken: auth.adminToken } : {}),
+          ...(auth.accessToken ? { accessToken: auth.accessToken } : {}),
+        },
+      });
+      queryClient.setQueryData(["custom-exercise-images"], res);
+      toast.success("Exercise image saved.");
+    } catch (err) {
+      toast.success("Exercise image saved to this browser.");
+      console.warn("Could not persist exercise image to server store:", err);
+    } finally {
+      setImageBusy(false);
+    }
+  }
+
+  async function handleRemoveCustomImage(exerciseId: string) {
+    setImageBusy(true);
+    try {
+      const nextLocal = {
+        ...loadLocalCustomExerciseImages(),
+        [exerciseId]: EXERCISE_IMAGE_REMOVED_SENTINEL,
+      };
+      writeLocalCustomExerciseImages(nextLocal);
+      setLocalImageOverrides(nextLocal);
+
+      const auth = await getAdminRequestAuth();
+      const res = await removeImageMutationFn({
+        data: {
+          exerciseId,
+          ...(auth.adminToken ? { adminToken: auth.adminToken } : {}),
+          ...(auth.accessToken ? { accessToken: auth.accessToken } : {}),
+        },
+      });
+      queryClient.setQueryData(["custom-exercise-images"], res);
+      toast.info("Exercise image removed.");
+    } catch (err) {
+      toast.info("Exercise image removed from this browser.");
+      console.warn("Could not remove exercise image on server store:", err);
+    } finally {
+      setImageBusy(false);
+    }
+  }
+
+  async function handleSaveExerciseOverride(exerciseId: string, override: ExerciseOverride) {
+    setOverrideBusy(true);
+    try {
+      const nextLocal = { ...loadLocalExerciseOverrides(), [exerciseId]: override };
+      writeLocalExerciseOverrides(nextLocal);
+      setLocalExerciseOverrides(nextLocal);
+
+      const auth = await getAdminRequestAuth();
+      const res = await saveOverrideMutationFn({
+        data: {
+          exerciseId,
+          override,
+          ...(auth.adminToken ? { adminToken: auth.adminToken } : {}),
+          ...(auth.accessToken ? { accessToken: auth.accessToken } : {}),
+        },
+      });
+      queryClient.setQueryData(["exercise-overrides"], res);
+      await queryClient.invalidateQueries({ queryKey: ["site-admin-config"] });
+      toast.success("Exercise filters & details saved.");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not save exercise to server.");
+    } finally {
+      setOverrideBusy(false);
+    }
+  }
+
+  async function handleResetExerciseOverride(exerciseId: string) {
+    setOverrideBusy(true);
+    try {
+      const nextLocal = { ...loadLocalExerciseOverrides() };
+      delete nextLocal[exerciseId];
+      writeLocalExerciseOverrides(nextLocal);
+      setLocalExerciseOverrides(nextLocal);
+
+      const auth = await getAdminRequestAuth();
+      const res = await resetOverrideMutationFn({
+        data: {
+          exerciseId,
+          ...(auth.adminToken ? { adminToken: auth.adminToken } : {}),
+          ...(auth.accessToken ? { accessToken: auth.accessToken } : {}),
+        },
+      });
+      queryClient.setQueryData(["exercise-overrides"], res);
+      await queryClient.invalidateQueries({ queryKey: ["site-admin-config"] });
+      toast.info("Exercise restored to default.");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not reset exercise override.");
+    } finally {
+      setOverrideBusy(false);
+    }
+  }
+
+  async function handleCreateCustomExercise(entry: ExerciseEntry) {
+    setOverrideBusy(true);
+    try {
+      const auth = await getAdminRequestAuth();
+      const res = await upsertExerciseMutationFn({
+        data: {
+          exercise: entry,
+          ...(auth.adminToken ? { adminToken: auth.adminToken } : {}),
+          ...(auth.accessToken ? { accessToken: auth.accessToken } : {}),
+        },
+      });
+      syncSiteConfigClient(res.config, res.storageBackend);
+      toast.success(`Added "${entry.name}".`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not add exercise.");
+    } finally {
+      setOverrideBusy(false);
+    }
+  }
+
+  async function handleDeleteExercise(exerciseId: string) {
+    setOverrideBusy(true);
+    try {
+      const auth = await getAdminRequestAuth();
+      const res = await deleteExerciseMutationFn({
+        data: {
+          exerciseId,
+          ...(auth.adminToken ? { adminToken: auth.adminToken } : {}),
+          ...(auth.accessToken ? { accessToken: auth.accessToken } : {}),
+        },
+      });
+      syncSiteConfigClient(res.config, res.storageBackend);
+      if (inspectedExercise?.id === exerciseId) setInspectedExercise(null);
+      if (editingExercise?.id === exerciseId) setEditingExercise(null);
+      toast.info("Exercise removed from catalog.");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not remove exercise.");
+    } finally {
+      setOverrideBusy(false);
+    }
+  }
+
+  async function handleRestoreExercise(exerciseId: string) {
+    setOverrideBusy(true);
+    try {
+      const auth = await getAdminRequestAuth();
+      const res = await restoreExerciseMutationFn({
+        data: {
+          exerciseId,
+          ...(auth.adminToken ? { adminToken: auth.adminToken } : {}),
+          ...(auth.accessToken ? { accessToken: auth.accessToken } : {}),
+        },
+      });
+      syncSiteConfigClient(res.config, res.storageBackend);
+      toast.success("Exercise restored to catalog.");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not restore exercise.");
+    } finally {
+      setOverrideBusy(false);
+    }
+  }
+
+  async function handleSaveCustomFilters(nextFilters: CustomFilterOptions) {
+    setOverrideBusy(true);
+    try {
+      const auth = await getAdminRequestAuth();
+      const res = await saveCustomFiltersMutationFn({
+        data: {
+          customFilters: nextFilters,
+          ...(auth.adminToken ? { adminToken: auth.adminToken } : {}),
+          ...(auth.accessToken ? { accessToken: auth.accessToken } : {}),
+        },
+      });
+      syncSiteConfigClient(res.config, res.storageBackend);
+      toast.success("Filter options saved.");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not save filter options.");
+    } finally {
+      setOverrideBusy(false);
+    }
+  }
+
+  async function handleAddFilterOption(bucket: keyof CustomFilterOptions, value: string) {
+    const clean = value.trim();
+    if (!clean) return;
+    if (siteConfig.customFilters[bucket].includes(clean)) return;
+    await handleSaveCustomFilters({
+      ...siteConfig.customFilters,
+      [bucket]: [...siteConfig.customFilters[bucket], clean],
+    });
+  }
+
+  async function handleSaveUiLabels(nextLabels: Record<string, string>) {
+    setOverrideBusy(true);
+    try {
+      const auth = await getAdminRequestAuth();
+      const res = await saveUiLabelsMutationFn({
+        data: {
+          uiLabels: nextLabels,
+          ...(auth.adminToken ? { adminToken: auth.adminToken } : {}),
+          ...(auth.accessToken ? { accessToken: auth.accessToken } : {}),
+        },
+      });
+      syncSiteConfigClient(res.config, res.storageBackend);
+      toast.success("Site labels saved.");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not save site labels.");
+    } finally {
+      setOverrideBusy(false);
+    }
+  }
+
+  async function handleSaveAllFilterGuidance(nextMap: FilterGuidanceMap) {
+    setOverrideBusy(true);
+    try {
+      const auth = await getAdminRequestAuth();
+      const res = await saveFilterGuidanceMutationFn({
+        data: {
+          filterGuidance: nextMap,
+          ...(auth.adminToken ? { adminToken: auth.adminToken } : {}),
+          ...(auth.accessToken ? { accessToken: auth.accessToken } : {}),
+        },
+      });
+      syncSiteConfigClient(res.config, res.storageBackend);
+      toast.success("Filter guidance saved.");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not save filter guidance.");
+    } finally {
+      setOverrideBusy(false);
+    }
+  }
 
   useEffect(() => {
     if (!hydrated) return;
@@ -199,31 +610,50 @@ function TrainingPage() {
 
   useEffect(() => {
     setVisibleLimit(INITIAL_VISIBLE_COUNT);
-  }, [search, category, bodyPart, equipment, ageGroup, experienceLevel, sport, sortBy]);
+    setGridOffset(0);
+  }, [search, bodyPart, equipmentLevelFilter, purposeFilter, hierarchySelection]);
 
   const prescriptionContext: PrescriptionContext = useMemo(
     () => ({
-      ageGroup,
-      experienceLevel,
-      sport,
-      equipment,
+      ageGroup: "All",
+      experienceLevel: "All",
+      sport: purposeFilter,
+      equipment: equipmentLevelFilter,
     }),
-    [ageGroup, experienceLevel, sport, equipment],
+    [purposeFilter, equipmentLevelFilter],
   );
 
-  const filteredExercises = useMemo(
-    () =>
-      filterAndSortExercises(TRAINING_EXERCISES, {
-        search,
-        category,
-        bodyPart,
-        equipment,
-        ageGroup,
-        experienceLevel,
-        sport,
-        sortBy,
-      }),
-    [search, category, bodyPart, equipment, ageGroup, experienceLevel, sport, sortBy],
+  const filteredExercises = useMemo(() => {
+    let list = filterAndSortExercises(effectiveExercises, {
+      search,
+      category: "All",
+      bodyPart: hierarchySelection ? "All" : bodyPart,
+      equipment: equipmentLevelFilter,
+      ageGroup: "All",
+      experienceLevel: "All",
+      sport: "All",
+      sortBy: "category",
+    });
+    if (purposeFilter !== "All") {
+      list = list.filter((ex) => matchesPurposeFilter(ex, purposeFilter));
+    }
+    if (hierarchySelection) {
+      list = list.filter((ex) => hierarchySelection.matchFn(ex));
+    }
+    return list;
+  }, [
+    effectiveExercises,
+    search,
+    bodyPart,
+    equipmentLevelFilter,
+    purposeFilter,
+    hierarchySelection,
+  ]);
+
+  const safeGridOffset = gridOffset < filteredExercises.length ? gridOffset : 0;
+  const gridExercises = useMemo(
+    () => filteredExercises.slice(safeGridOffset, safeGridOffset + GRID_PAGE_SIZE),
+    [filteredExercises, safeGridOffset],
   );
 
   const visibleExercises = useMemo(
@@ -231,31 +661,43 @@ function TrainingPage() {
     [filteredExercises, visibleLimit],
   );
 
-  const secondaryFilterCount = [
-    category !== "All",
-    equipment !== "All",
-    ageGroup !== "All",
-    experienceLevel !== "All",
-    sport !== "All",
-    sortBy !== "category",
-  ].filter(Boolean).length;
-
-  const hasActiveFilters = search.trim() !== "" || bodyPart !== "All" || secondaryFilterCount > 0;
+  const hasActiveFilters =
+    search.trim() !== "" ||
+    bodyPart !== "All" ||
+    equipmentLevelFilter !== "All" ||
+    purposeFilter !== "All" ||
+    hierarchySelection !== null;
+  const selectedAnatomy = getMuscleAnatomy(bodyPart);
 
   const inWorkoutIds = useMemo(
     () => new Set(workoutItems.map((item) => item.exerciseId)),
     [workoutItems],
   );
 
+  function handleSelectAnatomicalMuscle(muscle: string) {
+    setHierarchySelection(null);
+    setBodyPart(muscle);
+    setGridOffset(0);
+  }
+
+  function handleSelectHierarchyNode(selection: HierarchySelection) {
+    setHierarchySelection(selection);
+    setBodyPart(selection.bodyPartFilter ?? "All");
+    setGridOffset(0);
+  }
+
+  function handleClearHierarchy() {
+    setHierarchySelection(null);
+    setGridOffset(0);
+  }
+
   function resetAllFilters() {
     setSearch("");
-    setCategory("All");
     setBodyPart("All");
-    setEquipment("All");
-    setAgeGroup("All");
-    setExperienceLevel("All");
-    setSport("All");
-    setSortBy("category");
+    setEquipmentLevelFilter("All");
+    setPurposeFilter("All");
+    setHierarchySelection(null);
+    setGridOffset(0);
   }
 
   function handleAddExercise(exercise: ExerciseEntry) {
@@ -265,7 +707,7 @@ function TrainingPage() {
       exerciseId: exercise.id,
       name: exercise.name,
       category: exercise.category,
-      sets: prescription.setsRepsDefault.sets,
+      sets: prescription.setsRepsDefault.sets ?? 3,
       reps: prescription.setsRepsDefault.reps,
       notes: prescription.setsRepsDefault.note,
     };
@@ -277,9 +719,8 @@ function TrainingPage() {
     const demoSport = "Basketball";
     const demoLevel = "Intermediate";
     const demoAge = "Young Adult (18–29)";
-    setSport(demoSport);
-    setExperienceLevel(demoLevel);
-    setAgeGroup(demoAge);
+    setPurposeFilter(demoSport);
+    setEquipmentLevelFilter("All");
 
     const demoCtx: PrescriptionContext = {
       sport: demoSport,
@@ -289,7 +730,7 @@ function TrainingPage() {
     };
 
     const demoEntries = DEMO_EXERCISE_NAMES.map((name) =>
-      TRAINING_EXERCISES.find((ex) => ex.name === name),
+      effectiveExercises.find((ex) => ex.name === name),
     ).filter((ex): ex is ExerciseEntry => Boolean(ex));
 
     if (demoEntries.length === 0) return;
@@ -301,7 +742,7 @@ function TrainingPage() {
         exerciseId: ex.id,
         name: ex.name,
         category: ex.category,
-        sets: rx.setsRepsDefault.sets,
+        sets: rx.setsRepsDefault.sets ?? 3,
         reps: rx.setsRepsDefault.reps,
         notes: rx.setsRepsDefault.note,
       };
@@ -309,8 +750,8 @@ function TrainingPage() {
 
     setWorkoutTitle("Demo: Court Power Session");
     setWorkoutItems(demoItems);
-    setInspectedExercise(demoEntries[0] ?? null);
-    toast.success("Demo session loaded with Basketball · Intermediate prescriptions.");
+    setBuilderOpen(true);
+    toast.success("Demo session loaded for Basketball.");
   }
 
   function handleUpdateItem(
@@ -393,14 +834,9 @@ function TrainingPage() {
   }
 
   function handleInspectById(exerciseId: string) {
-    const found = TRAINING_EXERCISES.find((ex) => ex.id === exerciseId);
+    const found = exerciseLookup.get(exerciseId);
     if (found) setInspectedExercise(found);
   }
-
-  const filteredRatio = Math.max(
-    4,
-    Math.round((filteredExercises.length / Math.max(1, TRAINING_EXERCISES.length)) * 100),
-  );
 
   const activeFilterChips: Array<{
     key: string;
@@ -408,305 +844,313 @@ function TrainingPage() {
     chipClass: string;
     onClear: () => void;
   }> = [
-    bodyPart !== "All"
-      ? {
-          key: "muscle",
-          label: `Muscle: ${bodyPart}`,
-          chipClass: "border-brand-amber/50 bg-brand-amber/10 text-brand-amber",
-          onClear: () => setBodyPart("All"),
-        }
-      : null,
-    equipment !== "All"
-      ? {
-          key: "equipment",
-          label: `Equipment: ${equipment}`,
-          chipClass: "border-emerald-400/50 bg-emerald-500/10 text-emerald-300",
-          onClear: () => setEquipment("All"),
-        }
-      : null,
-    experienceLevel !== "All"
-      ? {
-          key: "level",
-          label: `Level: ${experienceLevel}`,
-          chipClass: "border-indigo-400/50 bg-indigo-500/10 text-indigo-300",
-          onClear: () => setExperienceLevel("All"),
-        }
-      : null,
-    ageGroup !== "All"
-      ? {
-          key: "age",
-          label: `Age: ${ageGroup}`,
-          chipClass: "border-rose-400/50 bg-rose-500/10 text-rose-300",
-          onClear: () => setAgeGroup("All"),
-        }
-      : null,
-    sport !== "All"
-      ? {
-          key: "sport",
-          label: `Sport: ${sport}`,
-          chipClass: "border-sky-400/50 bg-sky-500/10 text-sky-300",
-          onClear: () => setSport("All"),
-        }
-      : null,
-    category !== "All"
-      ? {
-          key: "category",
-          label: `Pattern: ${CATEGORY_SUMMARIES[category as keyof typeof CATEGORY_SUMMARIES]?.shortLabel ?? category}`,
-          chipClass: "border-brand-orange/50 bg-brand-orange/10 text-brand-orange",
-          onClear: () => setCategory("All"),
-        }
-      : null,
-  ].filter((item): item is NonNullable<typeof item> => Boolean(item));
+    ...(bodyPart !== "All"
+      ? [
+          {
+            key: "muscle",
+            label: bodyPart,
+            chipClass: "border-[#F97316]/60 bg-[#F97316]/15 text-[#FB923C]",
+            onClear: () => {
+              setBodyPart("All");
+              setHierarchySelection(null);
+            },
+          },
+        ]
+      : []),
+    ...(equipmentLevelFilter !== "All"
+      ? [
+          {
+            key: "eq",
+            label: equipmentLevelFilter,
+            chipClass: "border-emerald-400/50 bg-emerald-500/10 text-emerald-300",
+            onClear: () => setEquipmentLevelFilter("All"),
+          },
+        ]
+      : []),
+    ...(purposeFilter !== "All"
+      ? [
+          {
+            key: "purpose",
+            label: purposeFilter,
+            chipClass: "border-sky-400/50 bg-sky-500/10 text-sky-300",
+            onClear: () => setPurposeFilter("All"),
+          },
+        ]
+      : []),
+  ];
+
+  const filterPopupGuidance = siteConfig.filterGuidance?.["filterPopup"];
+  const filterInfoCopy = {
+    equipment:
+      filterPopupGuidance?.relativeLoad?.trim() ||
+      "Select available gear (Barbell, DB/KB, Machines & Cables, or Bodyweight) to keep exercises practical for your setting.",
+    purpose:
+      filterPopupGuidance?.recoveryPacing?.trim() ||
+      "Choose a sport (Basketball, Soccer, Track, Swimming, etc.) or exercise-driven care goal (Tendonitis, Joint Pain/Mobility, Strength, Speed, Stability).",
+    howToCombine:
+      filterPopupGuidance?.progressionRule?.trim() ||
+      "Pair any muscle selection on the 3D Muscle Map with Equipment Level and Purpose to narrow down to the exact movements that fit your session.",
+    tendonCareNote:
+      filterPopupGuidance?.cautionNote?.trim() ||
+      "Selecting Tendonitis & Tendon Care or Joint Pain / Aches & Mobility prioritizes controlled eccentrics, isometrics, and gentle joint loading.",
+    adminExtra: filterPopupGuidance?.targetEffort?.trim() || "",
+  };
 
   return (
-    <PageWithOutline sections={TRAINING_OUTLINE} title="Training">
-      <WorkspaceTabs active="exercises" />
+    <div className="mx-auto w-full max-w-[106rem] px-3 pt-4 pb-14 sm:px-5 lg:px-6">
+      {/* MAIN TRAINING TABS: MUSCLE MAP | EXERCISES | AI VIDEO + COMPACT SESSION & ADMIN TOOLS */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <WorkspaceTabs active={trainingTab} onSelectTrainingTab={setTrainingTab} labels={labels} />
 
-      {/* OVERVIEW HEADER & PROMINENT AVAILABLE EXERCISE COUNT GRAPHIC */}
+        <div className="mb-4 flex flex-wrap items-center gap-2 sm:mb-6">
+          {isAdmin && (
+            <>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setCreateDialogOpen(true)}
+                className="min-h-10 gap-1.5 whitespace-nowrap border-brand-amber/40 text-brand-amber hover:border-brand-amber"
+              >
+                <Plus className="size-3.5" aria-hidden="true" />
+                Add Exercise
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setSiteEditorOpen(true)}
+                className="min-h-10 gap-1.5 whitespace-nowrap"
+              >
+                <SlidersHorizontal className="size-3.5 text-brand-amber" aria-hidden="true" />
+                Filters &amp; Labels
+              </Button>
+              {deletedBuiltInExercises.length > 0 && (
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="min-h-10 gap-1 whitespace-nowrap text-xs text-muted-foreground"
+                    >
+                      <RotateCcw className="size-3.5" aria-hidden="true" />
+                      Restore ({deletedBuiltInExercises.length})
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end" className="max-h-72 w-64 overflow-y-auto">
+                    <DropdownMenuLabel className="text-xs">
+                      Removed Built-In Exercises
+                    </DropdownMenuLabel>
+                    <DropdownMenuSeparator />
+                    {deletedBuiltInExercises.map((removed) => (
+                      <DropdownMenuItem
+                        key={removed.id}
+                        onSelect={() => void handleRestoreExercise(removed.id)}
+                        className="flex items-center justify-between gap-2 text-xs"
+                      >
+                        <span className="truncate">{removed.name}</span>
+                        <span className="font-mono text-[0.65rem] text-[#FB923C]">Restore</span>
+                      </DropdownMenuItem>
+                    ))}
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              )}
+            </>
+          )}
+
+          <Button
+            type="button"
+            variant="glass"
+            size="sm"
+            onClick={handleLoadDemoWorkout}
+            className="min-h-10 gap-1.5 whitespace-nowrap"
+          >
+            <Play className="size-3.5 text-brand-amber" aria-hidden="true" />
+            {label("training.tryDemo")}
+          </Button>
+          <Button
+            type="button"
+            variant={builderOpen ? "hero" : "outline"}
+            size="sm"
+            onClick={() => setBuilderOpen((prev) => !prev)}
+            className="min-h-10 gap-1.5 whitespace-nowrap tabular-nums"
+          >
+            <Dumbbell className="size-3.5" aria-hidden="true" />
+            {label("training.session")} ({workoutItems.length})
+          </Button>
+        </div>
+      </div>
+
+      {/* COMPACT STATUS BAR */}
       <header
         id="training-overview"
-        className="scroll-mt-24 grid gap-6 border-b border-border/60 pb-8 lg:grid-cols-[1.2fr_0.95fr] lg:items-end"
+        className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 pb-3"
       >
-        <div className="min-w-0">
-          <span className="block h-[3px] w-16 bg-tricolor" aria-hidden="true" />
-          <p className="eyebrow mt-5 text-brand-amber">Training Library</p>
-          <h1 className="text-display mt-2 text-3xl sm:text-5xl">Build your session.</h1>
-          <div className="mt-5 flex flex-wrap gap-2.5">
-            <Button
-              type="button"
-              variant="glass"
-              size="sm"
-              onClick={handleLoadDemoWorkout}
-              className="min-h-10 gap-1.5 whitespace-nowrap"
-            >
-              <Play className="size-3.5 text-brand-amber" aria-hidden="true" />
-              Try Demo
-            </Button>
-            <Button asChild variant="hero" size="sm" className="min-h-10 gap-1.5 whitespace-nowrap">
-              <Link to="/submit">
-                AI Video <ArrowRight className="size-3.5" aria-hidden="true" />
-              </Link>
-            </Button>
-          </div>
-        </div>
+        <p className="text-xs text-muted-foreground">
+          {trainingTab === "muscle-map"
+            ? "Select any muscle on the 3D figure or Muscle Hierarchy below, then refine by Equipment Level and Purpose."
+            : "Browse the full exercise library filtered by Equipment Level and Purpose."}
+        </p>
 
-        {/* PROMINENT GEOMETRIC AVAILABLE EXERCISE COUNT GRAPHIC */}
-        <div
-          aria-live="polite"
-          className="relative overflow-hidden rounded-2xl border border-brand-amber/35 bg-gradient-to-br from-surface-raised via-surface to-background p-5 sm:p-6"
-        >
-          <span className="absolute inset-x-0 top-0 h-[3px] bg-tricolor" aria-hidden="true" />
-          <div className="flex items-baseline justify-between gap-4">
-            <div>
-              <p className="font-mono text-[0.65rem] uppercase tracking-[0.16em] text-brand-amber">
-                Exercises Available
-              </p>
-              <div className="mt-1.5 flex items-baseline gap-2 tabular-nums">
-                <span className="text-display text-4xl font-semibold text-foreground sm:text-5xl">
-                  {filteredExercises.length}
-                </span>
-                <span className="font-mono text-sm text-muted-foreground">
-                  / {TRAINING_EXERCISES.length}
-                </span>
-              </div>
-            </div>
-            <div className="text-right font-mono text-xs text-muted-foreground tabular-nums">
-              <span className="text-foreground">{filteredRatio}%</span>
-              <span className="block text-[0.65rem] uppercase tracking-[0.12em]">matched</span>
-            </div>
-          </div>
-
-          <div
-            aria-hidden="true"
-            className="mt-4 h-2 w-full overflow-hidden rounded-full bg-background/80"
-          >
-            <div
-              className="h-full rounded-full bg-gradient-accent transition-all duration-300"
-              style={{ width: `${filteredRatio}%` }}
-            />
-          </div>
-
-          <p className="mt-2.5 truncate font-mono text-[0.65rem] uppercase tracking-[0.12em] text-muted-foreground">
-            {hasActiveFilters
-              ? `${activeFilterChips.length > 0 ? activeFilterChips.map((c) => c.label).join(" · ") : "Search active"}`
-              : "All muscle groups · All equipment"}
-          </p>
-        </div>
+        <p className="font-mono text-xs text-muted-foreground tabular-nums">
+          <span className="font-semibold text-foreground">{filteredExercises.length}</span> /{" "}
+          {effectiveExercises.length} matched
+        </p>
       </header>
 
-      {/* COLLAPSIBLE WHAT ARE YOU WORKING ON? BAR */}
-      <div id="training-focus" className="mt-6 scroll-mt-24">
-        <WorkingOnCard compact defaultOpen={false} />
-      </div>
+      {/* EXPANDABLE WORKOUT BUILDER DRAWER */}
+      {builderOpen && (
+        <div className="mt-4">
+          <WorkoutBuilderPanel
+            workoutTitle={workoutTitle}
+            onWorkoutTitleChange={setWorkoutTitle}
+            items={workoutItems}
+            savedWorkouts={savedWorkouts}
+            privateNotes={privateNotes}
+            previewTier={previewTier}
+            onTogglePreviewTier={handleTogglePreviewTier}
+            onPrivateNoteChange={handlePrivateNoteChange}
+            onLoadDemoWorkout={handleLoadDemoWorkout}
+            onUpdateItem={handleUpdateItem}
+            onMoveItem={handleMoveItem}
+            onRemoveItem={handleRemoveItem}
+            onClearWorkout={handleClearWorkout}
+            onSaveWorkout={handleSaveWorkout}
+            onLoadSavedWorkout={handleLoadSavedWorkout}
+            onDeleteSavedWorkout={handleDeleteSavedWorkout}
+            onInspectExercise={handleInspectById}
+            exerciseLookup={exerciseLookup}
+          />
+        </div>
+      )}
 
-      {/* MOBILE VIEW TOGGLE: LIBRARY VS WORKOUT BUILDER */}
-      <div className="mt-5 grid grid-cols-2 gap-2 rounded-xl border border-border bg-surface p-1.5 lg:hidden">
-        <button
-          type="button"
-          onClick={() => setMobilePanel("library")}
-          className={cn(
-            "min-h-11 rounded-lg px-3 py-2 text-sm font-medium transition-colors",
-            mobilePanel === "library"
-              ? "bg-primary text-primary-foreground"
-              : "text-muted-foreground hover:text-foreground",
-          )}
-        >
-          Exercises ({filteredExercises.length})
-        </button>
-        <button
-          type="button"
-          onClick={() => setMobilePanel("builder")}
-          className={cn(
-            "inline-flex min-h-11 items-center justify-center gap-2 rounded-lg px-3 py-2 text-sm font-medium transition-colors tabular-nums",
-            mobilePanel === "builder"
-              ? "bg-primary text-primary-foreground"
-              : "text-muted-foreground hover:text-foreground",
-          )}
-        >
-          <Dumbbell className="size-4" aria-hidden="true" />
-          Workout ({workoutItems.length})
-        </button>
-      </div>
-
-      {/* COLOR-CODED SEARCH + MUSCLE GROUPS DROPDOWN + COLLAPSIBLE MORE FILTERS */}
+      {/* SHARED TWO-FILTER BAR: EQUIPMENT LEVEL & PURPOSE + FILTER INFO POP-UP */}
       <section
         id="training-filters"
-        aria-label="Exercise Search and Filters"
-        className={cn(
-          "mt-5 scroll-mt-24 rounded-2xl border border-border bg-surface/80 p-4 sm:p-5",
-          mobilePanel === "builder" && "hidden lg:block",
-        )}
+        aria-label="Simplified exercise filters"
+        className="mt-4 rounded-2xl border border-border bg-surface p-3.5 sm:p-4"
       >
-        <div className="flex flex-col gap-3 md:flex-row md:items-center">
-          <div className="relative min-w-0 flex-1">
-            <Search
-              className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
-              aria-hidden="true"
-            />
-            <Input
-              id="exercise-search"
-              aria-label="Search exercises"
-              type="search"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search exercises, muscles, or equipment..."
-              className="h-11 bg-background pl-10"
-            />
+        <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)_minmax(180px,0.75fr)_auto] md:items-end">
+          <div className="min-w-0">
+            <Label
+              htmlFor="filter-equipment-level"
+              className="mb-1.5 block font-mono text-[0.65rem] uppercase tracking-[0.14em] text-[#FB923C]"
+            >
+              Equipment Level
+            </Label>
+            <Select value={equipmentLevelFilter} onValueChange={setEquipmentLevelFilter}>
+              <SelectTrigger
+                id="filter-equipment-level"
+                aria-label="Equipment Level"
+                className="h-10 bg-background text-xs sm:text-sm"
+              >
+                <SelectValue placeholder="All Equipment Levels" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="All">All Equipment Levels</SelectItem>
+                <SelectSeparator />
+                {equipmentFilterChoices.map((eq) => (
+                  <SelectItem key={eq} value={eq}>
+                    {eq}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
-            {/* Clickable Muscle Groups Dropdown Menu — Amber Accent */}
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button
-                  type="button"
-                  variant="outline"
-                  className={cn(
-                    "h-11 min-w-[11.5rem] justify-between gap-2 bg-background px-3.5 text-sm font-normal whitespace-nowrap transition-colors",
-                    bodyPart !== "All"
-                      ? "border-brand-amber/65 bg-brand-amber/10 text-foreground"
-                      : "border-brand-amber/35 hover:border-brand-amber/60",
-                  )}
-                >
-                  <span className="inline-flex min-w-0 items-center gap-2 truncate">
-                    <span
-                      className="size-2 shrink-0 rounded-full bg-brand-amber"
-                      aria-hidden="true"
-                    />
-                    <span className="text-muted-foreground">Muscles:</span>
-                    <span
-                      className={cn(
-                        "truncate font-medium",
-                        bodyPart !== "All" ? "text-brand-amber" : "text-foreground",
-                      )}
-                    >
-                      {bodyPart === "All" ? "All" : bodyPart}
-                    </span>
-                  </span>
-                  <ChevronDown
-                    className="size-4 shrink-0 text-muted-foreground"
-                    aria-hidden="true"
-                  />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="start" className="max-h-80 w-56 overflow-y-auto">
-                <DropdownMenuItem
-                  onSelect={() => setBodyPart("All")}
-                  className="flex items-center justify-between"
-                >
-                  <span>All Muscle Groups</span>
-                  {bodyPart === "All" && <Check className="size-3.5 text-brand-amber" />}
-                </DropdownMenuItem>
-                <DropdownMenuSeparator />
-                <DropdownMenuLabel className="font-mono text-[0.65rem] uppercase tracking-[0.14em] text-brand-amber">
-                  Muscle Groups
-                </DropdownMenuLabel>
-                {PRIMARY_MUSCLE_GROUPS.map((group) => (
-                  <DropdownMenuItem
-                    key={group}
-                    onSelect={() => setBodyPart(group)}
-                    className="flex items-center justify-between font-medium"
-                  >
-                    <span>{group}</span>
-                    {bodyPart === group && <Check className="size-3.5 text-brand-amber" />}
-                  </DropdownMenuItem>
-                ))}
-                <DropdownMenuSeparator />
-                <DropdownMenuLabel className="font-mono text-[0.65rem] uppercase tracking-[0.14em] text-muted-foreground">
-                  Upper &amp; Specific
-                </DropdownMenuLabel>
-                {UPPER_BODY_PART_FILTERS.map((part) => (
-                  <DropdownMenuItem
-                    key={part}
-                    onSelect={() => setBodyPart(part)}
-                    className="flex items-center justify-between"
-                  >
-                    <span>{part}</span>
-                    {bodyPart === part && <Check className="size-3.5 text-brand-amber" />}
-                  </DropdownMenuItem>
-                ))}
-                {BODY_PART_FILTERS.filter(
-                  (bp) =>
-                    !["Chest", "Back", "Shoulders", "Core", "Full Body / Mobility"].includes(bp),
-                ).map((bp) => (
-                  <DropdownMenuItem
-                    key={bp}
-                    onSelect={() => setBodyPart(bp)}
-                    className="flex items-center justify-between text-muted-foreground"
-                  >
-                    <span>{bp}</span>
-                    {bodyPart === bp && <Check className="size-3.5 text-brand-amber" />}
-                  </DropdownMenuItem>
-                ))}
-              </DropdownMenuContent>
-            </DropdownMenu>
-
-            {/* Collapsible More Filters Toggle */}
-            <Button
-              type="button"
-              variant={filtersOpen || secondaryFilterCount > 0 ? "glass" : "outline"}
-              aria-expanded={filtersOpen}
-              onClick={() => setFiltersOpen((prev) => !prev)}
-              className="h-11 gap-2 whitespace-nowrap px-3.5"
+          <div className="min-w-0">
+            <Label
+              htmlFor="filter-purpose"
+              className="mb-1.5 block font-mono text-[0.65rem] uppercase tracking-[0.14em] text-[#FB923C]"
             >
-              <SlidersHorizontal className="size-4 text-brand-orange" aria-hidden="true" />
-              <span>Filters{secondaryFilterCount > 0 ? ` (${secondaryFilterCount})` : ""}</span>
-              <ChevronDown
-                className={cn(
-                  "size-4 text-muted-foreground transition-transform",
-                  filtersOpen && "rotate-180",
-                )}
+              Purpose (Sport, Tendon / Joint Care &amp; Goals)
+            </Label>
+            <Select value={purposeFilter} onValueChange={setPurposeFilter}>
+              <SelectTrigger
+                id="filter-purpose"
+                aria-label="Purpose"
+                className="h-10 bg-background text-xs sm:text-sm"
+              >
+                <SelectValue placeholder="All Purposes & Sports" />
+              </SelectTrigger>
+              <SelectContent className="max-h-80">
+                <SelectItem value="All">All Purposes &amp; Sports</SelectItem>
+                <SelectSeparator />
+                <SelectGroup>
+                  <SelectLabel className="font-mono text-[0.65rem] uppercase tracking-[0.14em] text-[#FB923C]">
+                    Pains, Tendonitis &amp; Goals
+                  </SelectLabel>
+                  {PURPOSE_CARE_GOAL_OPTIONS.map((goal) => (
+                    <SelectItem key={goal} value={goal}>
+                      {goal}
+                    </SelectItem>
+                  ))}
+                </SelectGroup>
+                <SelectSeparator />
+                <SelectGroup>
+                  <SelectLabel className="font-mono text-[0.65rem] uppercase tracking-[0.14em] text-[#FB923C]">
+                    Sports
+                  </SelectLabel>
+                  {PURPOSE_SPORT_OPTIONS.map((sport) => (
+                    <SelectItem key={sport} value={sport}>
+                      {sport}
+                    </SelectItem>
+                  ))}
+                  {customSportPurposeChoices.map((sport) => (
+                    <SelectItem key={sport} value={sport}>
+                      {sport}
+                    </SelectItem>
+                  ))}
+                </SelectGroup>
+              </SelectContent>
+            </Select>
+          </div>
+
+          <div className="min-w-0">
+            <Label
+              htmlFor="exercise-search"
+              className="mb-1.5 block font-mono text-[0.65rem] uppercase tracking-[0.14em] text-muted-foreground"
+            >
+              Quick Search
+            </Label>
+            <div className="relative">
+              <Search
+                className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
                 aria-hidden="true"
               />
+              <Input
+                id="exercise-search"
+                aria-label="Search exercises"
+                type="search"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder={label("training.searchPlaceholder")}
+                className="h-10 bg-background pl-8 text-xs sm:text-sm"
+              />
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setFilterInfoOpen(true)}
+              aria-label="Open Filter Info guide"
+              className="h-10 gap-1.5 px-3 text-xs whitespace-nowrap"
+            >
+              <Info className="size-3.5 text-[#FB923C]" aria-hidden="true" />
+              Filter Info
             </Button>
 
             {hasActiveFilters && (
               <Button
                 type="button"
-                variant="ghost"
+                variant="outline"
                 size="sm"
                 onClick={resetAllFilters}
-                className="h-11 gap-1.5 whitespace-nowrap px-3 text-muted-foreground hover:text-foreground"
+                className="h-10 gap-1.5 px-3 text-xs whitespace-nowrap"
               >
                 <RotateCcw className="size-3.5" aria-hidden="true" />
                 Reset
@@ -715,16 +1159,15 @@ function TrainingPage() {
           </div>
         </div>
 
-        {/* Active Color-Coded Filter Summary Chips */}
         {activeFilterChips.length > 0 && (
-          <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-border/50 pt-3">
+          <div className="mt-2.5 flex flex-wrap items-center gap-1.5 border-t border-border/50 pt-2.5">
             {activeFilterChips.map((chip) => (
               <button
                 key={chip.key}
                 type="button"
                 onClick={chip.onClear}
                 className={cn(
-                  "inline-flex min-h-8 items-center gap-1.5 rounded-lg border px-2.5 py-1 font-mono text-[0.68rem] transition-opacity hover:opacity-85",
+                  "inline-flex min-h-7 items-center gap-1 rounded-md border px-2 py-0.5 font-mono text-[0.65rem] whitespace-nowrap transition-opacity hover:opacity-85",
                   chip.chipClass,
                 )}
               >
@@ -734,262 +1177,472 @@ function TrainingPage() {
             ))}
           </div>
         )}
-
-        {/* Collapsible Secondary Filters Drawer (Color-Coded per Filter Dimension) */}
-        {filtersOpen && (
-          <div className="mt-4 grid gap-3 border-t border-border/60 pt-4 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-6">
-            {/* Equipment — Emerald */}
-            <div>
-              <Label
-                htmlFor="filter-equipment"
-                className="mb-1 flex items-center gap-1.5 font-mono text-[0.65rem] uppercase tracking-[0.14em] text-emerald-300"
-              >
-                <span className="size-1.5 rounded-full bg-emerald-400" aria-hidden="true" />
-                Equipment
-              </Label>
-              <Select value={equipment} onValueChange={setEquipment}>
-                <SelectTrigger
-                  id="filter-equipment"
-                  className={cn(
-                    "h-10 w-full bg-background",
-                    equipment !== "All"
-                      ? "border-emerald-400/60 text-emerald-200"
-                      : "border-emerald-400/30",
-                  )}
-                >
-                  <SelectValue placeholder="All" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="All">All Equipment</SelectItem>
-                  {EQUIPMENT_FILTERS.map((eq) => (
-                    <SelectItem key={eq} value={eq}>
-                      {eq}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-
-            {/* Experience Level — Indigo */}
-            <div>
-              <Label
-                htmlFor="filter-experience"
-                className="mb-1 flex items-center gap-1.5 font-mono text-[0.65rem] uppercase tracking-[0.14em] text-indigo-300"
-              >
-                <span className="size-1.5 rounded-full bg-indigo-400" aria-hidden="true" />
-                Level
-              </Label>
-              <Select value={experienceLevel} onValueChange={setExperienceLevel}>
-                <SelectTrigger
-                  id="filter-experience"
-                  className={cn(
-                    "h-10 w-full bg-background",
-                    experienceLevel !== "All"
-                      ? "border-indigo-400/60 text-indigo-200"
-                      : "border-indigo-400/30",
-                  )}
-                >
-                  <SelectValue placeholder="All" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="All">All Levels</SelectItem>
-                  {TRAINING_EXPERIENCE_LEVELS.map((lvl) => (
-                    <SelectItem key={lvl} value={lvl}>
-                      {lvl}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-
-            {/* Age Group — Rose */}
-            <div>
-              <Label
-                htmlFor="filter-age-group"
-                className="mb-1 flex items-center gap-1.5 font-mono text-[0.65rem] uppercase tracking-[0.14em] text-rose-300"
-              >
-                <span className="size-1.5 rounded-full bg-rose-400" aria-hidden="true" />
-                Age Group
-              </Label>
-              <Select value={ageGroup} onValueChange={setAgeGroup}>
-                <SelectTrigger
-                  id="filter-age-group"
-                  className={cn(
-                    "h-10 w-full bg-background",
-                    ageGroup !== "All" ? "border-rose-400/60 text-rose-200" : "border-rose-400/30",
-                  )}
-                >
-                  <SelectValue placeholder="All" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="All">All Ages</SelectItem>
-                  {TRAINING_AGE_GROUPS.map((age) => (
-                    <SelectItem key={age} value={age}>
-                      {age}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-
-            {/* Sport — Sky */}
-            <div>
-              <Label
-                htmlFor="filter-sport"
-                className="mb-1 flex items-center gap-1.5 font-mono text-[0.65rem] uppercase tracking-[0.14em] text-sky-300"
-              >
-                <span className="size-1.5 rounded-full bg-sky-400" aria-hidden="true" />
-                Sport
-              </Label>
-              <Select value={sport} onValueChange={setSport}>
-                <SelectTrigger
-                  id="filter-sport"
-                  className={cn(
-                    "h-10 w-full bg-background",
-                    sport !== "All" ? "border-sky-400/60 text-sky-200" : "border-sky-400/30",
-                  )}
-                >
-                  <SelectValue placeholder="All" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="All">All Sports</SelectItem>
-                  {TRAINING_SPORTS.map((sp) => (
-                    <SelectItem key={sp} value={sp}>
-                      {sp}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-
-            {/* Pattern — Orange */}
-            <div>
-              <Label
-                htmlFor="filter-category"
-                className="mb-1 flex items-center gap-1.5 font-mono text-[0.65rem] uppercase tracking-[0.14em] text-brand-orange"
-              >
-                <span className="size-1.5 rounded-full bg-brand-orange" aria-hidden="true" />
-                Pattern
-              </Label>
-              <Select value={category} onValueChange={setCategory}>
-                <SelectTrigger
-                  id="filter-category"
-                  className={cn(
-                    "h-10 w-full bg-background",
-                    category !== "All"
-                      ? "border-brand-orange/60 text-brand-amber"
-                      : "border-brand-orange/30",
-                  )}
-                >
-                  <SelectValue placeholder="All" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="All">All Patterns</SelectItem>
-                  {EXERCISE_CATEGORIES.map((cat) => (
-                    <SelectItem key={cat} value={cat}>
-                      {CATEGORY_SUMMARIES[cat].shortLabel}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-
-            {/* Sort */}
-            <div>
-              <Label
-                htmlFor="filter-sort"
-                className="mb-1 block font-mono text-[0.65rem] uppercase tracking-[0.14em] text-muted-foreground"
-              >
-                Sort
-              </Label>
-              <Select value={sortBy} onValueChange={(v) => setSortBy(v as ExerciseSortOption)}>
-                <SelectTrigger id="filter-sort" className="h-10 w-full bg-background">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {SORT_OPTIONS.map((opt) => (
-                    <SelectItem key={opt.value} value={opt.value}>
-                      {opt.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-          </div>
-        )}
       </section>
 
-      {/* MAIN 2-COLUMN WORKSPACE: MINIMAL EXERCISE CARDS + CALM WORKOUT BUILDER */}
-      <div className="mt-8 grid gap-8 lg:grid-cols-[1.45fr_0.95fr] lg:items-start">
-        <section
-          id="training-library"
-          aria-label="Exercise Library"
-          className={cn("scroll-mt-24", mobilePanel === "builder" && "hidden lg:block")}
-        >
+      {/* FILTER INFO POP-UP DIALOG (ADMIN EDITABLE) */}
+      <Dialog open={filterInfoOpen} onOpenChange={setFilterInfoOpen}>
+        <DialogContent className="max-w-lg bg-surface p-5 sm:p-6">
+          <DialogHeader className="pr-8 text-left">
+            <p className="eyebrow text-[#FB923C]">Two-Filter Guide</p>
+            <DialogTitle className="text-display mt-1 text-2xl text-foreground">
+              How Equipment Level &amp; Purpose Work
+            </DialogTitle>
+            <DialogDescription className="text-xs text-muted-foreground">
+              Filter exercises quickly without guesswork or forced rep schemes.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="mt-3 space-y-3 text-xs leading-relaxed">
+            <div className="rounded-xl border border-border/70 bg-background/60 p-3.5">
+              <p className="font-mono text-[0.65rem] uppercase tracking-[0.14em] text-[#FB923C]">
+                1. Equipment Level
+              </p>
+              <p className="mt-1 text-foreground/90">{filterInfoCopy.equipment}</p>
+            </div>
+            <div className="rounded-xl border border-border/70 bg-background/60 p-3.5">
+              <p className="font-mono text-[0.65rem] uppercase tracking-[0.14em] text-[#FB923C]">
+                2. Purpose (Sports, Tendonitis &amp; Goals)
+              </p>
+              <p className="mt-1 text-foreground/90">{filterInfoCopy.purpose}</p>
+            </div>
+            <div className="rounded-xl border border-border/70 bg-background/60 p-3.5">
+              <p className="font-mono text-[0.65rem] uppercase tracking-[0.14em] text-[#FB923C]">
+                Combining With the Muscle Map
+              </p>
+              <p className="mt-1 text-foreground/90">{filterInfoCopy.howToCombine}</p>
+            </div>
+            <div className="rounded-xl border border-brand-orange/35 bg-brand-orange/[0.06] p-3.5">
+              <p className="font-mono text-[0.65rem] uppercase tracking-[0.14em] text-[#FB923C]">
+                Tendonitis &amp; Joint Care Note
+              </p>
+              <p className="mt-1 text-foreground/90">{filterInfoCopy.tendonCareNote}</p>
+            </div>
+            {filterInfoCopy.adminExtra && (
+              <div className="rounded-xl border border-border/70 bg-background/60 p-3.5">
+                <p className="font-mono text-[0.65rem] uppercase tracking-[0.14em] text-brand-amber">
+                  Coach Note
+                </p>
+                <p className="mt-1 text-foreground/90">{filterInfoCopy.adminExtra}</p>
+              </div>
+            )}
+          </div>
+
+          {isAdmin && (
+            <div className="mt-4 flex justify-end border-t border-border/60 pt-3">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setFilterInfoOpen(false);
+                  setSiteEditorOpen(true);
+                }}
+                className="gap-1.5 text-xs"
+              >
+                <Pencil className="size-3.5 text-brand-amber" aria-hidden="true" />
+                Edit Filter Info Pop-Up
+              </Button>
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
+
+      {/* TAB 1: MUSCLE MAP */}
+      {trainingTab === "muscle-map" ? (
+        <div className="mt-4 space-y-5">
+          {/* 2-COLUMN WORKSPACE: LEFT = 3D MUSCLE MAP | RIGHT = INSTANT MUSCLE BREAKDOWN ABOVE 2x2 EXERCISE GRID */}
+          <div className="grid gap-5 lg:grid-cols-[minmax(330px,0.88fr)_minmax(0,1.12fr)] lg:items-start">
+            <div className="min-w-0 lg:sticky lg:top-20">
+              <AnatomicalBodyExplorer
+                selectedMuscle={bodyPart}
+                onSelectMuscle={handleSelectAnatomicalMuscle}
+                matchingCount={filteredExercises.length}
+                totalCount={effectiveExercises.length}
+                showBreakdown={false}
+              />
+            </div>
+
+            {/* RIGHT SIDE PANEL: MUSCLE BREAKDOWN DIRECTLY ABOVE 2x2 16:9 GRID (4 EXERCISES AT A TIME) */}
+            <aside
+              id="training-library"
+              aria-label="Muscle breakdown and exercise selection"
+              className="min-w-0 space-y-4"
+            >
+              <MuscleBreakdownDrawer
+                key={selectedAnatomy?.id ?? "all"}
+                selectedAnatomy={selectedAnatomy}
+                matchingCount={filteredExercises.length}
+                totalCount={effectiveExercises.length}
+                eyebrowLabel="Muscle Breakdown"
+              />
+
+              <div className="rounded-2xl border border-border bg-surface p-4 sm:p-5">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/70 pb-3">
+                  <div className="min-w-0">
+                    <p className="eyebrow text-[#FB923C]">
+                      {hierarchySelection
+                        ? "Hierarchy Selection"
+                        : label("training.recommendedEyebrow")}
+                    </p>
+                    <h2 className="text-display mt-0.5 truncate text-lg text-foreground sm:text-xl">
+                      {hierarchySelection
+                        ? [
+                            hierarchySelection.groupLabel,
+                            hierarchySelection.muscleLabel,
+                            hierarchySelection.actionLabel,
+                            hierarchySelection.role,
+                          ]
+                            .filter(Boolean)
+                            .join(" → ")
+                        : selectedAnatomy
+                          ? selectedAnatomy.label
+                          : bodyPart !== "All"
+                            ? bodyPart
+                            : "All Exercises"}
+                    </h2>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    <span className="font-mono text-xs text-muted-foreground tabular-nums">
+                      {filteredExercises.length} matched
+                    </span>
+                    {(bodyPart !== "All" || hierarchySelection !== null) && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => {
+                          setBodyPart("All");
+                          setHierarchySelection(null);
+                          setGridOffset(0);
+                        }}
+                        className="h-8 px-2 text-xs text-[#FB923C]"
+                      >
+                        All
+                      </Button>
+                    )}
+                  </div>
+                </div>
+
+                {filteredExercises.length === 0 ? (
+                  <div className="py-10 text-center">
+                    <p className="text-sm font-medium text-foreground">
+                      No matching exercises for this combination.
+                    </p>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={resetAllFilters}
+                      className="mt-3 h-9"
+                    >
+                      Reset Filters
+                    </Button>
+                  </div>
+                ) : (
+                  <>
+                    {/* 2x2 16:9 EXERCISE GRID (4 AT A TIME) */}
+                    <div
+                      data-testid="exercise-2x2-grid"
+                      className="mt-4 grid grid-cols-1 gap-3.5 sm:grid-cols-2"
+                    >
+                      {gridExercises.map((exercise) => {
+                        const cardImage = customExerciseImages[exercise.id] ?? exercise.image;
+                        const jointAction = getExerciseJointActionLabel(exercise);
+                        const isAdded = inWorkoutIds.has(exercise.id);
+                        const rx = computeExercisePrescription(exercise, prescriptionContext);
+                        const hasAdminTargets =
+                          rx.setsRepsDefault.sets !== null ||
+                          rx.setsRepsDefault.reps !== "" ||
+                          rx.setsRepsDefault.note !== "";
+
+                        return (
+                          <article
+                            key={exercise.id}
+                            className="group flex flex-col justify-between overflow-hidden rounded-xl border border-border/80 bg-background/60 transition-colors hover:border-[#F97316]/60"
+                          >
+                            <div>
+                              <div className="relative aspect-video w-full overflow-hidden border-b border-border/60 bg-black/40">
+                                {cardImage ? (
+                                  <img
+                                    src={cardImage}
+                                    alt={exercise.name}
+                                    loading="lazy"
+                                    decoding="async"
+                                    className="h-full w-full object-cover object-center transition-transform duration-300 group-hover:scale-[1.03]"
+                                  />
+                                ) : (
+                                  <div className="flex h-full w-full items-center justify-center bg-surface text-xs text-muted-foreground">
+                                    {exercise.category}
+                                  </div>
+                                )}
+
+                                {isAdmin && (
+                                  <div className="absolute top-2 right-2 flex items-center gap-1 rounded-lg bg-black/75 p-1 backdrop-blur-sm">
+                                    <button
+                                      type="button"
+                                      aria-label={`Edit ${exercise.name}`}
+                                      onClick={() => setEditingExercise(exercise)}
+                                      className="rounded p-1 text-brand-amber hover:bg-white/10"
+                                    >
+                                      <Pencil className="size-3.5" aria-hidden="true" />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      aria-label={`Remove ${exercise.name}`}
+                                      onClick={() => void handleDeleteExercise(exercise.id)}
+                                      className="rounded p-1 text-white/80 hover:bg-white/10 hover:text-destructive"
+                                    >
+                                      <Trash2 className="size-3.5" aria-hidden="true" />
+                                    </button>
+                                  </div>
+                                )}
+                              </div>
+
+                              <div className="p-3.5">
+                                <p className="font-mono text-[0.65rem] font-medium uppercase tracking-[0.12em] text-[#FB923C]">
+                                  {jointAction}
+                                </p>
+                                <h3 className="text-display mt-1 line-clamp-2 text-base leading-snug text-foreground">
+                                  {exercise.name}
+                                </h3>
+                                {hasAdminTargets && (
+                                  <p className="mt-1 font-mono text-[0.68rem] text-muted-foreground tabular-nums">
+                                    {[
+                                      rx.setsRepsDefault.sets !== null
+                                        ? `${rx.setsRepsDefault.sets} sets`
+                                        : null,
+                                      rx.setsRepsDefault.reps || null,
+                                      rx.setsRepsDefault.note || null,
+                                    ]
+                                      .filter(Boolean)
+                                      .join(" · ")}
+                                  </p>
+                                )}
+                              </div>
+                            </div>
+
+                            <div className="flex items-center justify-between gap-2 border-t border-border/60 px-3.5 py-2.5">
+                              <button
+                                type="button"
+                                onClick={() => setInspectedExercise(exercise)}
+                                className="font-mono text-xs font-medium text-[#FB923C] transition-colors hover:text-foreground hover:underline underline-offset-4"
+                              >
+                                {label("training.seeMore")}
+                              </button>
+
+                              <Button
+                                type="button"
+                                variant={isAdded ? "glass" : "outline"}
+                                size="sm"
+                                onClick={() => handleAddExercise(exercise)}
+                                aria-label={
+                                  isAdded
+                                    ? `${exercise.name} added to session`
+                                    : `Add ${exercise.name} to session`
+                                }
+                                className="h-7 gap-1 px-2.5 text-[0.7rem]"
+                              >
+                                {isAdded ? (
+                                  <>
+                                    <Check className="size-3" aria-hidden="true" />
+                                    Added
+                                  </>
+                                ) : (
+                                  <>
+                                    <Plus className="size-3" aria-hidden="true" />
+                                    Add
+                                  </>
+                                )}
+                              </Button>
+                            </div>
+                          </article>
+                        );
+                      })}
+                    </div>
+
+                    {/* "SEE MORE EXERCISES" CYCLING BAR */}
+                    <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-border/70 pt-3">
+                      <span className="font-mono text-xs text-muted-foreground tabular-nums">
+                        Showing {safeGridOffset + 1}–
+                        {Math.min(safeGridOffset + GRID_PAGE_SIZE, filteredExercises.length)} of{" "}
+                        {filteredExercises.length}
+                      </span>
+
+                      {filteredExercises.length > GRID_PAGE_SIZE && (
+                        <div className="flex items-center gap-2">
+                          {safeGridOffset > 0 && (
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              onClick={() =>
+                                setGridOffset((prev) => Math.max(0, prev - GRID_PAGE_SIZE))
+                              }
+                              className="h-9 gap-1 px-2.5 text-xs"
+                            >
+                              <ChevronLeft className="size-3.5" aria-hidden="true" />
+                              Previous
+                            </Button>
+                          )}
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() =>
+                              setGridOffset((prev) =>
+                                prev + GRID_PAGE_SIZE >= filteredExercises.length
+                                  ? 0
+                                  : prev + GRID_PAGE_SIZE,
+                              )
+                            }
+                            className="h-9 gap-1.5 border-[#F97316]/50 px-3.5 text-xs font-semibold text-[#FB923C] hover:border-[#F97316] hover:bg-[#F97316]/10"
+                          >
+                            <span>
+                              {safeGridOffset + GRID_PAGE_SIZE >= filteredExercises.length
+                                ? "Back to first 4"
+                                : "See more exercises"}
+                            </span>
+                            <ChevronRight className="size-3.5" aria-hidden="true" />
+                          </Button>
+                        </div>
+                      )}
+                    </div>
+                  </>
+                )}
+              </div>
+            </aside>
+          </div>
+
+          {/* EXPANDABLE 8-GROUP MUSCLE HIERARCHY */}
+          <MuscleHierarchyBrowser
+            exercises={effectiveExercises}
+            activeSelection={hierarchySelection}
+            onSelectNode={handleSelectHierarchyNode}
+            onClearSelection={handleClearHierarchy}
+          />
+        </div>
+      ) : (
+        /* TAB 2: EXERCISES LIBRARY */
+        <section aria-label="Exercise Library" className="mt-4 space-y-4">
           {filteredExercises.length === 0 ? (
-            <div className="rounded-2xl border border-border bg-surface p-10 text-center">
-              <p className="text-base font-medium text-foreground">No matching exercises.</p>
+            <div className="rounded-2xl border border-border bg-surface py-12 text-center">
+              <p className="text-sm font-medium text-foreground">
+                No matching exercises for your selected Equipment Level and Purpose.
+              </p>
               <Button
                 type="button"
                 variant="outline"
                 size="sm"
                 onClick={resetAllFilters}
-                className="mt-4 min-h-10"
+                className="mt-3 h-9"
               >
                 Reset Filters
               </Button>
             </div>
           ) : (
             <>
-              <div className="grid gap-4 sm:grid-cols-2">
+              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                 {visibleExercises.map((exercise) => {
-                  const prescription = computeExercisePrescription(exercise, prescriptionContext);
+                  const cardImage = customExerciseImages[exercise.id] ?? exercise.image;
+                  const jointAction = getExerciseJointActionLabel(exercise);
                   const isAdded = inWorkoutIds.has(exercise.id);
-                  const shortCat = CATEGORY_SUMMARIES[exercise.category].shortLabel;
+                  const rx = computeExercisePrescription(exercise, prescriptionContext);
+                  const hasAdminTargets =
+                    rx.setsRepsDefault.sets !== null ||
+                    rx.setsRepsDefault.reps !== "" ||
+                    rx.setsRepsDefault.note !== "";
 
                   return (
                     <article
                       key={exercise.id}
-                      className="flex flex-col justify-between rounded-2xl border border-border bg-surface p-5 transition-colors hover:border-brand-amber/40 sm:p-6"
+                      className="group flex flex-col justify-between overflow-hidden rounded-2xl border border-border/80 bg-surface transition-colors hover:border-[#F97316]/55"
                     >
                       <div>
-                        <p className="font-mono text-[0.66rem] uppercase tracking-[0.14em] text-brand-amber">
-                          {shortCat} · {exercise.difficulty}
-                        </p>
-                        <h2 className="text-display mt-2 text-xl text-foreground">
+                        <div className="relative aspect-video w-full overflow-hidden border-b border-border/60 bg-black/40">
+                          {cardImage ? (
+                            <img
+                              src={cardImage}
+                              alt={exercise.name}
+                              loading="lazy"
+                              decoding="async"
+                              className="h-full w-full object-cover object-center transition-transform duration-300 group-hover:scale-[1.03]"
+                            />
+                          ) : (
+                            <div className="flex h-full w-full items-center justify-center bg-background text-xs text-muted-foreground">
+                              {exercise.category}
+                            </div>
+                          )}
+
+                          {isAdmin && (
+                            <div className="absolute top-2 right-2 flex items-center gap-1 rounded-lg bg-black/75 p-1 backdrop-blur-sm">
+                              <button
+                                type="button"
+                                aria-label={`Edit ${exercise.name}`}
+                                onClick={() => setEditingExercise(exercise)}
+                                className="rounded p-1 text-brand-amber hover:bg-white/10"
+                              >
+                                <Pencil className="size-3.5" aria-hidden="true" />
+                              </button>
+                              <button
+                                type="button"
+                                aria-label={`Remove ${exercise.name}`}
+                                onClick={() => void handleDeleteExercise(exercise.id)}
+                                className="rounded p-1 text-white/80 hover:bg-white/10 hover:text-destructive"
+                              >
+                                <Trash2 className="size-3.5" aria-hidden="true" />
+                              </button>
+                            </div>
+                          )}
+                        </div>
+
+                        <div className="p-4">
+                          <p className="font-mono text-[0.65rem] uppercase tracking-[0.12em] text-[#FB923C]">
+                            {jointAction} · {exercise.difficulty}
+                          </p>
+                          <h3 className="text-display mt-1 text-lg text-foreground">
+                            {exercise.name}
+                          </h3>
+                          <p className="mt-1 text-xs text-muted-foreground">
+                            {exercise.primaryMuscles.join(", ")} · {exercise.equipment.join(", ")}
+                          </p>
+                          <p className="mt-2 line-clamp-2 text-xs font-light leading-relaxed text-foreground/85">
+                            {exercise.purpose}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center justify-between gap-2 border-t border-border/60 px-4 py-3">
+                        <div className="flex items-center gap-2">
                           <button
                             type="button"
                             onClick={() => setInspectedExercise(exercise)}
-                            className="text-left transition-colors hover:text-brand-amber"
+                            className="font-mono text-xs font-medium text-[#FB923C] hover:underline underline-offset-4"
                           >
-                            {exercise.name}
+                            {label("training.seeMore")}
                           </button>
-                        </h2>
-                        <p className="mt-2 truncate text-xs text-muted-foreground">
-                          {exercise.primaryMuscles.slice(0, 3).join(", ")} ·{" "}
-                          <span className="font-mono text-brand-orange tabular-nums">
-                            {prescription.setsRepsDefault.sets}×{prescription.setsRepsDefault.reps}
-                          </span>
-                        </p>
-                      </div>
+                          {hasAdminTargets && (
+                            <span className="font-mono text-[0.65rem] text-muted-foreground tabular-nums">
+                              ·{" "}
+                              {[
+                                rx.setsRepsDefault.sets !== null
+                                  ? `${rx.setsRepsDefault.sets} sets`
+                                  : null,
+                                rx.setsRepsDefault.reps || null,
+                                rx.setsRepsDefault.note || null,
+                              ]
+                                .filter(Boolean)
+                                .join(" · ")}
+                            </span>
+                          )}
+                        </div>
 
-                      <div className="mt-5 flex items-center gap-2 border-t border-border/60 pt-3.5">
                         <Button
                           type="button"
-                          variant="outline"
-                          size="sm"
-                          onClick={() => setInspectedExercise(exercise)}
-                          className="min-h-10 flex-1 gap-1.5 whitespace-nowrap"
-                        >
-                          <Eye className="size-3.5" aria-hidden="true" />
-                          Details
-                        </Button>
-                        <Button
-                          type="button"
-                          variant={isAdded ? "glass" : "hero"}
+                          variant={isAdded ? "glass" : "outline"}
                           size="sm"
                           onClick={() => handleAddExercise(exercise)}
-                          className="min-h-10 flex-1 gap-1.5 whitespace-nowrap"
+                          className="h-8 gap-1 px-2.5 text-xs"
                         >
                           {isAdded ? (
                             <>
@@ -1010,9 +1663,9 @@ function TrainingPage() {
               </div>
 
               {filteredExercises.length > visibleExercises.length && (
-                <div className="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border/70 bg-surface/60 px-5 py-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-surface px-4 py-3">
                   <p className="font-mono text-xs text-muted-foreground tabular-nums">
-                    {visibleExercises.length} / {filteredExercises.length}
+                    Showing {visibleExercises.length} of {filteredExercises.length}
                   </p>
                   <div className="flex flex-wrap gap-2">
                     <Button
@@ -1020,7 +1673,7 @@ function TrainingPage() {
                       variant="outline"
                       size="sm"
                       onClick={() => setVisibleLimit((prev) => prev + 24)}
-                      className="min-h-10 whitespace-nowrap"
+                      className="h-9 whitespace-nowrap"
                     >
                       Show 24 more
                     </Button>
@@ -1029,9 +1682,9 @@ function TrainingPage() {
                       variant="glass"
                       size="sm"
                       onClick={() => setVisibleLimit(filteredExercises.length)}
-                      className="min-h-10 whitespace-nowrap"
+                      className="h-9 whitespace-nowrap"
                     >
-                      Show all
+                      Show all ({filteredExercises.length})
                     </Button>
                   </div>
                 </div>
@@ -1039,46 +1692,73 @@ function TrainingPage() {
             </>
           )}
         </section>
+      )}
 
-        {/* WORKOUT BUILDER COLUMN */}
-        <section
-          id="training-builder"
-          aria-label="Workout Builder"
-          className={cn("scroll-mt-24", mobilePanel === "library" && "hidden lg:block")}
-        >
-          <WorkoutBuilderPanel
-            workoutTitle={workoutTitle}
-            onWorkoutTitleChange={setWorkoutTitle}
-            items={workoutItems}
-            savedWorkouts={savedWorkouts}
-            privateNotes={privateNotes}
-            previewTier={previewTier}
-            onTogglePreviewTier={handleTogglePreviewTier}
-            onPrivateNoteChange={handlePrivateNoteChange}
-            onLoadDemoWorkout={handleLoadDemoWorkout}
-            onUpdateItem={handleUpdateItem}
-            onMoveItem={handleMoveItem}
-            onRemoveItem={handleRemoveItem}
-            onClearWorkout={handleClearWorkout}
-            onSaveWorkout={handleSaveWorkout}
-            onLoadSavedWorkout={handleLoadSavedWorkout}
-            onDeleteSavedWorkout={handleDeleteSavedWorkout}
-            onInspectExercise={handleInspectById}
-          />
-        </section>
-      </div>
-
-      {/* POP-OUT DETAIL DIALOG WITH ACCORDIONS */}
+      {/* POP-OUT DETAIL DIALOG */}
       <ExerciseDetailDialog
         exercise={inspectedExercise}
         prescriptionContext={prescriptionContext}
         inWorkoutIds={inWorkoutIds}
         privateNote={inspectedExercise ? (privateNotes[inspectedExercise.id] ?? "") : ""}
         onPrivateNoteChange={handlePrivateNoteChange}
+        customImageUrl={
+          inspectedExercise ? (customExerciseImages[inspectedExercise.id] ?? null) : null
+        }
+        isAdmin={isAdmin}
+        imageBusy={imageBusy}
+        onSaveImage={handleSaveCustomImage}
+        onRemoveImage={handleRemoveCustomImage}
+        onEditExercise={(ex) => {
+          setInspectedExercise(null);
+          setEditingExercise(ex);
+        }}
+        onDeleteExercise={(ex) => void handleDeleteExercise(ex.id)}
         onClose={() => setInspectedExercise(null)}
         onAddExercise={handleAddExercise}
         onInspectExercise={(next) => setInspectedExercise(next)}
       />
-    </PageWithOutline>
+
+      {/* ADMIN EXERCISE EDITOR DIALOG (ADD / EDIT FILTERS & CONTENT / REMOVE) */}
+      <AdminExerciseEditorDialog
+        open={createDialogOpen || Boolean(editingExercise)}
+        mode={createDialogOpen ? "create" : "edit"}
+        exercise={editingExercise}
+        hasOverride={Boolean(editingExercise && mergedOverrides[editingExercise.id])}
+        saving={overrideBusy}
+        customImageUrl={editingExercise ? (customExerciseImages[editingExercise.id] ?? null) : null}
+        imageBusy={imageBusy}
+        availableCategories={filterOptions.categories}
+        availableLevels={filterOptions.levels}
+        availableBodyParts={filterOptions.bodyParts}
+        availableEquipment={filterOptions.equipment}
+        availableSports={filterOptions.sports}
+        availableAgeGroups={filterOptions.ageGroups}
+        onSaveOverride={handleSaveExerciseOverride}
+        onCreateExercise={handleCreateCustomExercise}
+        onDeleteExercise={handleDeleteExercise}
+        onAddFilterOption={handleAddFilterOption}
+        onResetOverride={handleResetExerciseOverride}
+        onSaveImage={handleSaveCustomImage}
+        onRemoveImage={handleRemoveCustomImage}
+        onClose={() => {
+          setCreateDialogOpen(false);
+          setEditingExercise(null);
+        }}
+      />
+
+      {/* ADMIN SITE CONTROLS (ADD/REMOVE CUSTOM FILTERS, GUIDANCE & EDIT UI LABELS) */}
+      <AdminSiteEditorDialog
+        open={siteEditorOpen}
+        onClose={() => setSiteEditorOpen(false)}
+        customFilters={siteConfig.customFilters}
+        uiLabels={siteConfig.uiLabels}
+        filterGuidance={siteConfig.filterGuidance}
+        storageBackend={storageBackend}
+        saving={overrideBusy}
+        onSaveCustomFilters={handleSaveCustomFilters}
+        onSaveUiLabels={handleSaveUiLabels}
+        onSaveFilterGuidance={handleSaveAllFilterGuidance}
+      />
+    </div>
   );
 }

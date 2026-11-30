@@ -23,7 +23,10 @@ const CMS_GLOBAL_KEY = "__auctus_performance_cms_store__";
 const SECRET_GLOBAL_KEY = "__auctus_performance_admin_hmac_secret__";
 const HASH_GLOBAL_KEY = "__auctus_performance_admin_claimed_hash__";
 
+export const SITE_CONFIG_ARTICLE_SLUG = "__auctus_site_config__";
+
 export const LEGACY_FABRICATED_ARTICLE_SLUGS = new Set([
+  SITE_CONFIG_ARTICLE_SLUG,
   "sleep-the-performance-drug",
   "rate-of-force-development",
   "hamstring-injury-prevention",

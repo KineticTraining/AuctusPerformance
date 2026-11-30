@@ -1,10 +1,18 @@
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRouter,
+  RouterProvider,
+} from "@tanstack/react-router";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { existsSync, unlinkSync } from "node:fs";
 import { resolve } from "node:path";
 import { createElement } from "react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { PageOutline } from "@/components/site/page-outline";
+import { resolveWorkingOnDestination } from "@/components/site/working-on-card";
+import { WorkspaceTabs } from "@/components/site/workspace-tabs";
 import { ExerciseVisual } from "@/components/training/exercise-visual";
 import {
   addArticleComment,
@@ -23,27 +31,51 @@ import {
   savePrivateExerciseNote,
   saveWorkingOnFocus,
 } from "@/lib/athlete-notes";
-import { sanitizeCmsArticles, sanitizeCmsNewsletters } from "@/lib/cms-store.server";
+import { assertAdminAuthorization } from "@/lib/admin-auth.server";
+import {
+  sanitizeCmsArticles,
+  sanitizeCmsNewsletters,
+  SITE_CONFIG_ARTICLE_SLUG,
+} from "@/lib/cms-store.server";
+import { EXERCISE_IMAGE_REMOVED_SENTINEL, mergeExerciseImages } from "@/lib/exercise-images";
+import {
+  getCustomExerciseImages,
+  removeCustomExerciseImageRecord,
+  saveCustomExerciseImageRecord,
+} from "@/lib/exercise-images.server";
 import { SEED_ARTICLES, SEED_NEWSLETTERS } from "@/lib/mock-seed";
 import { getNutrientPriority, SEED_NUTRIENTS } from "@/lib/nutrition-data";
+import {
+  deleteSiteExercise,
+  loadSiteConfigFromStore,
+  restoreSiteExercise,
+  saveSiteCustomFilters,
+  saveSiteFilterGuidance,
+  saveSiteUiLabels,
+  upsertSiteExercise,
+} from "@/lib/site-config.server";
 import {
   ARTICLE_CATEGORIES,
   matchesScienceSportFilter,
   normalizeArticleCategory,
 } from "@/lib/sports";
-import { EXERCISE_CATEGORIES } from "@/lib/training";
+import { createCustomExerciseId, TRAINING_EXERCISES } from "@/lib/training";
 import { handleVideoApiRequest, upsertUserSubmission } from "@/lib/video-submissions.server";
 
 describe("Auctus Performance core features & data integrity", () => {
   const feedbackFile = resolve(process.cwd(), ".data", "article-feedback.json");
   const submissionsFile = resolve(process.cwd(), ".data", "video-submissions.json");
+  const exerciseImagesFile = resolve(process.cwd(), ".data", "exercise-images.json");
+  const siteConfigFile = resolve(process.cwd(), ".data", "site-config.json");
 
   afterEach(() => {
     cleanup();
     const g = globalThis as unknown as Record<string, unknown>;
     delete g["__auctus_article_feedback_store__"];
     delete g["__auctus_video_submissions__"];
-    for (const file of [feedbackFile, submissionsFile]) {
+    delete g["__auctus_custom_exercise_images_store__"];
+    delete g["__auctus_site_admin_config_store__"];
+    for (const file of [feedbackFile, submissionsFile, exerciseImagesFile, siteConfigFile]) {
       if (existsSync(file)) {
         try {
           unlinkSync(file);
@@ -252,30 +284,83 @@ describe("Auctus Performance core features & data integrity", () => {
     expect(stored.flag_focus).toBe("Asymmetry Check");
   });
 
-  it("renders tailored geometric Form Diagrams for all 12 movement categories with safe image fallback", () => {
-    expect(EXERCISE_CATEGORIES).toHaveLength(12);
-    for (const category of EXERCISE_CATEGORIES) {
-      const { container, unmount } = render(
-        createElement(ExerciseVisual, {
-          name: `Sample ${category}`,
-          category,
-          image: "https://example.com/broken-demo.jpg",
-          primaryMuscles: ["Quads"],
-        }),
-      );
-      expect(screen.getByText("Form Diagram")).toBeTruthy();
-      expect(screen.getByText("Start")).toBeTruthy();
-      expect(screen.getByText("Peak")).toBeTruthy();
-      expect(container.querySelectorAll("svg path").length).toBeGreaterThanOrEqual(4);
+  it("omits stick figures and placeholder graphics when no custom image is set, and gates upload controls to Admin", () => {
+    // 1. Public view without custom image renders nothing visual (zero stick figures/SVGs/placeholders)
+    const { container, unmount } = render(
+      createElement(ExerciseVisual, {
+        exerciseId: "ex-0-front-squat",
+        name: "Front Squat",
+        customImageUrl: null,
+        isAdmin: false,
+      }),
+    );
+    expect(container.innerHTML).toBe("");
+    expect(container.querySelector("svg")).toBeNull();
+    unmount();
 
-      const img = container.querySelector("img");
-      expect(img).not.toBeNull();
-      if (img) {
-        fireEvent.error(img);
-        expect(img.getAttribute("src")).toContain("data:image/svg+xml");
-      }
-      unmount();
+    // 2. Public view with custom image renders clean <img> and hides safely onError
+    const withImg = render(
+      createElement(ExerciseVisual, {
+        exerciseId: "ex-0-front-squat",
+        name: "Front Squat",
+        customImageUrl: "https://example.com/broken.png",
+        isAdmin: false,
+      }),
+    );
+    const img = withImg.container.querySelector("img");
+    expect(img).not.toBeNull();
+    if (img) {
+      fireEvent.error(img);
     }
+    expect(withImg.container.querySelector("img")).toBeNull();
+    withImg.unmount();
+
+    // 3. Admin view exposes Upload Image control when no custom image is set, and Replace/Remove when set
+    const adminEmpty = render(
+      createElement(ExerciseVisual, {
+        exerciseId: "ex-0-front-squat",
+        name: "Front Squat",
+        customImageUrl: null,
+        isAdmin: true,
+        onSaveImage: () => {},
+        onRemoveImage: () => {},
+      }),
+    );
+    expect(adminEmpty.getByRole("button", { name: /upload image/i })).toBeTruthy();
+    expect(adminEmpty.container.querySelector("img")).toBeNull();
+    adminEmpty.unmount();
+
+    const adminSaved = render(
+      createElement(ExerciseVisual, {
+        exerciseId: "ex-0-front-squat",
+        name: "Front Squat",
+        customImageUrl: "/images/exercises/barbell-back-squat.jpg",
+        isAdmin: true,
+        onSaveImage: () => {},
+        onRemoveImage: () => {},
+      }),
+    );
+    expect(adminSaved.getByRole("button", { name: /replace image/i })).toBeTruthy();
+    expect(adminSaved.getByRole("button", { name: /remove/i })).toBeTruthy();
+    adminSaved.unmount();
+  });
+
+  it("persists custom uploaded exercise images on the server and merges removal overrides", () => {
+    const initial = getCustomExerciseImages();
+    expect(Object.keys(initial).length).toBeGreaterThanOrEqual(2);
+
+    const samplePng =
+      "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+    const afterSave = saveCustomExerciseImageRecord("ex-custom-test", samplePng);
+    expect(afterSave["ex-custom-test"]).toBe(samplePng);
+
+    const mergedWithRemoval = mergeExerciseImages(afterSave, {
+      "ex-custom-test": EXERCISE_IMAGE_REMOVED_SENTINEL,
+    });
+    expect(mergedWithRemoval["ex-custom-test"]).toBeUndefined();
+
+    const afterRemove = removeCustomExerciseImageRecord("ex-custom-test");
+    expect(afterRemove["ex-custom-test"]).toBeUndefined();
   });
 
   it("renders PageOutline desktop links and mobile collapsible drawer cleanly", () => {
@@ -307,5 +392,167 @@ describe("Auctus Performance core features & data integrity", () => {
     fireEvent.click(mobileToggle);
     expect(mobileToggle).toHaveAttribute("aria-expanded", "true");
     expect(screen.getAllByRole("link", { name: "Recovery" }).length).toBe(2);
+  });
+
+  it("routes What Are You Working On goals to the most relevant hub", () => {
+    expect(
+      resolveWorkingOnDestination({
+        area: "Training",
+        status: "Building Base",
+        goal: "Analyze my barbell squat video clip for depth",
+        updatedAt: "",
+      }).to,
+    ).toBe("/submit");
+
+    const quadRoute = resolveWorkingOnDestination({
+      area: "Training",
+      status: "Building Base",
+      goal: "Build stronger quads and fix knee tracking on squats",
+      updatedAt: "",
+    });
+    expect(quadRoute.to).toBe("/training");
+    expect(quadRoute.search).toEqual({ tab: "muscle-map", muscle: "Quads" });
+
+    expect(
+      resolveWorkingOnDestination({
+        area: "Nutrition",
+        status: "In-Season Maintenance",
+        goal: "Hit daily protein and electrolyte hydration targets",
+        updatedAt: "",
+      }).to,
+    ).toBe("/nutrition");
+
+    expect(
+      resolveWorkingOnDestination({
+        area: "Recovery",
+        status: "Return to Play",
+        goal: "Sleep consistency and tendon loading research",
+        updatedAt: "",
+      }).to,
+    ).toBe("/articles");
+
+    const recRoute = resolveWorkingOnDestination({
+      area: "Training",
+      status: "Peaking",
+      goal: "Preseason sprint speed and agility recommendations",
+      updatedAt: "",
+    });
+    expect(recRoute.to).toBe("/training");
+    expect(recRoute.search).toEqual({ tab: "exercises" });
+  });
+
+  it("renders WorkspaceTabs with Muscle Map, Exercises, and AI Video tabs and removes Videos", async () => {
+    const onSelectTrainingTab = vi.fn();
+    const rootRoute = createRootRoute({
+      component: () =>
+        createElement(WorkspaceTabs, {
+          active: "muscle-map",
+          onSelectTrainingTab,
+        }),
+    });
+    const router = createRouter({
+      routeTree: rootRoute,
+      history: createMemoryHistory({ initialEntries: ["/"] }),
+    });
+    await router.load();
+
+    render(createElement(RouterProvider, { router }));
+
+    const muscleMapTab = screen.getByRole("tab", { name: /Muscle Map/i });
+    const exercisesTab = screen.getByRole("tab", { name: "Exercises" });
+    const aiVideoTab = screen.getByRole("tab", { name: "AI Video" });
+
+    expect(muscleMapTab).toHaveAttribute("aria-selected", "true");
+    expect(exercisesTab).toHaveAttribute("aria-selected", "false");
+    expect(aiVideoTab).toHaveAttribute("aria-selected", "false");
+    expect(screen.queryByRole("tab", { name: /Videos/i })).toBeNull();
+
+    fireEvent.click(exercisesTab);
+    expect(onSelectTrainingTab).toHaveBeenCalledWith("exercises");
+  });
+
+  it("persists admin exercises, custom filters, and UI labels while excluding internal config rows and rejecting unauthenticated writes", async () => {
+    await expect(
+      assertAdminAuthorization({
+        errorMessage: "Admin authorization required",
+      }),
+    ).rejects.toThrow("Admin authorization required");
+
+    const customId = createCustomExerciseId("Copenhagen Plank");
+    await upsertSiteExercise({
+      id: customId,
+      name: "Copenhagen Plank",
+      category: "Core & Anti-Rotation",
+      subcategory: "Adductors",
+      equipment: ["Bodyweight & Calisthenics"],
+      bodyParts: ["Core", "Legs"],
+      primaryMuscles: ["Adductors", "Obliques"],
+      secondaryMuscles: ["Gluteus Medius"],
+      movementPattern: "Lateral Adductor Isometric",
+      difficulty: "Intermediate",
+      demandTier: "accessory",
+      sports: ["Soccer / Lacrosse"],
+      ageGroups: ["Young Adult (18–29)", "Adult (30–45)"],
+      purpose: "Builds groin/adductor resilience during high-speed cutting.",
+      steps: ["Support top leg on bench.", "Lift hips into a straight line."],
+      pairings: [],
+      image: "/images/squat.jpg",
+    });
+
+    const deletedBuiltIn = TRAINING_EXERCISES[0]!.id;
+    await deleteSiteExercise(deletedBuiltIn);
+    await saveSiteCustomFilters({
+      ageGroups: ["College (18–22)"],
+      sports: ["Soccer / Lacrosse"],
+      equipment: ["Bench"],
+      bodyParts: [],
+      levels: [],
+      categories: [],
+    });
+    await saveSiteUiLabels({
+      "tab.muscleMap": "Body Explorer",
+      "tab.exercises": "Muscle Map", // intentionally swapped or customized
+      "training.tryDemo": "Sample Workout",
+    });
+    await saveSiteFilterGuidance({
+      "Adult (30–45)": {
+        targetEffort: "RPE 8 · 6–8 reps",
+        relativeLoad: "Heavy compound load after ramp-up",
+      },
+    });
+
+    const loaded = await loadSiteConfigFromStore();
+    expect(loaded.config.customExercises.some((ex) => ex.id === customId)).toBe(true);
+    expect(loaded.config.deletedExerciseIds).toContain(deletedBuiltIn);
+    expect(loaded.config.customFilters.sports).toContain("Soccer / Lacrosse");
+    expect(loaded.config.uiLabels["training.tryDemo"]).toBe("Sample Workout");
+    expect(loaded.config.filterGuidance?.["Adult (30–45)"]?.targetEffort).toBe("RPE 8 · 6–8 reps");
+
+    await restoreSiteExercise(deletedBuiltIn);
+    const afterRestore = await loadSiteConfigFromStore();
+    expect(afterRestore.config.deletedExerciseIds).not.toContain(deletedBuiltIn);
+
+    // Ensure sentinel row slug never leaks into public articles
+    const filteredArticles = sanitizeCmsArticles([
+      {
+        id: "internal-config-row",
+        slug: SITE_CONFIG_ARTICLE_SLUG,
+        title: "Auctus Site Config",
+        excerpt: "Internal",
+        body: "{}",
+        category: "Training",
+        author: "System",
+        author_role: "System",
+        read_minutes: 1,
+        featured: false,
+        published_at: "2026-01-01",
+        sports: [],
+        age_groups: [],
+        experience_levels: [],
+        sources: [],
+        data_conclusion: "",
+      },
+    ]);
+    expect(filteredArticles).toEqual([]);
   });
 });

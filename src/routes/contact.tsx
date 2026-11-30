@@ -131,7 +131,7 @@ function ContactPage() {
           <section id="contact-details" className="scroll-mt-24">
             <p className="eyebrow">Contact &amp; Support</p>
             <h1 className="text-display mt-4 text-4xl sm:text-5xl md:text-6xl">
-              Let&apos;s map out your next training block.
+              Let&apos;s map out your <span className="text-sunset">next training block.</span>
             </h1>
             <p className="mt-5 max-w-lg text-base font-light leading-relaxed text-muted-foreground">
               Whether you&apos;re deciding between Basic, Pro, or Unlimited, scheduling a discovery

@@ -2,18 +2,21 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import {
   ArrowRight,
   BookOpenText,
+  ChevronDown,
   HeartPulse,
   PlayCircle,
   UploadCloud,
   Utensils,
 } from "lucide-react";
+import { useState } from "react";
 
 import { AthleticImage } from "@/components/site/athletic-image";
-import { StrideVectorDivider } from "@/components/site/biomechanical-curves";
+import { ForceCurveAccent, StrideVectorDivider } from "@/components/site/biomechanical-curves";
 import { PageWithOutline, type OutlineSection } from "@/components/site/page-outline";
 import { FaqSection } from "@/components/site/social-proof-faq";
 import { WorkingOnCard } from "@/components/site/working-on-card";
 import { Button } from "@/components/ui/button";
+import { useSiteConfig } from "@/hooks/use-site-config";
 import { SITE_MEDIA } from "@/lib/media";
 
 const HOME_OUTLINE: OutlineSection[] = [
@@ -32,7 +35,7 @@ export const Route = createFileRoute("/")({
       {
         name: "description",
         content:
-          "Understand the science behind athletics and health—without wasting time. Training progressions, verified nutrition data, research, and AI video cues.",
+          "Understand the science behind athletics and health—without wasting time. Training progressions, verified nutrition data, latest science, and AI video analysis.",
       },
       { property: "og:title", content: "Auctus Performance" },
       {
@@ -43,7 +46,7 @@ export const Route = createFileRoute("/")({
       { name: "twitter:card", content: "summary_large_image" },
     ],
   }),
-  component: Landing,
+  component: LandingPage,
 });
 
 const PRIMARY_HUBS = [
@@ -51,11 +54,11 @@ const PRIMARY_HUBS = [
     index: "01",
     icon: PlayCircle,
     title: "Training",
-    body: "400+ exercises, muscle filters & workout builder.",
+    body: "125 curated exercises, muscle filters & workout builder.",
     to: "/training" as const,
     cta: "Open Training",
     gradientClass:
-      "border-amber-400/35 bg-gradient-to-br from-[#9A3412] via-[#C2410C]/90 to-[#E11D48]/85",
+      "border-amber-400/40 bg-gradient-to-br from-[#9A3412] via-[#C2410C]/90 to-[#E11D48]/85 shadow-amber-950/20",
   },
   {
     index: "02",
@@ -65,7 +68,7 @@ const PRIMARY_HUBS = [
     to: "/articles" as const,
     cta: "Read Recovery",
     gradientClass:
-      "border-indigo-400/35 bg-gradient-to-br from-[#312E81] via-[#4F46E5]/85 to-[#7C3AED]/80",
+      "border-violet-400/40 bg-gradient-to-br from-[#312E81] via-[#4F46E5]/90 to-[#7C3AED]/85 shadow-indigo-950/20",
   },
 ];
 
@@ -78,7 +81,7 @@ const SECONDARY_HUBS = [
     to: "/nutrition" as const,
     cta: "Open Nutrition",
     gradientClass:
-      "border-emerald-400/35 bg-gradient-to-br from-[#064E3B] via-[#059669]/85 to-[#0D9488]/85",
+      "border-teal-400/40 bg-gradient-to-br from-[#064E3B] via-[#059669]/90 to-[#0D9488]/85 shadow-emerald-950/20",
   },
   {
     index: "04",
@@ -88,7 +91,7 @@ const SECONDARY_HUBS = [
     to: "/articles" as const,
     cta: "Browse Science",
     gradientClass:
-      "border-rose-400/35 bg-gradient-to-br from-[#831843] via-[#BE185D]/85 to-[#E11D48]/80",
+      "border-rose-400/40 bg-gradient-to-br from-[#831843] via-[#BE185D]/90 to-[#E11D48]/85 shadow-rose-950/20",
   },
   {
     index: "05",
@@ -98,185 +101,339 @@ const SECONDARY_HUBS = [
     to: "/submit" as const,
     cta: "Try AI Video",
     gradientClass:
-      "border-amber-300/35 bg-gradient-to-br from-[#1E3A8A] via-[#4338CA]/85 to-[#D97706]/85",
+      "border-cyan-400/40 bg-gradient-to-br from-[#0E7490] via-[#0284C7]/90 to-[#2563EB]/85 shadow-cyan-950/20",
   },
 ];
 
-function Landing() {
+function LandingPage() {
+  const [sampleOpen, setSampleOpen] = useState(false);
+  const { exercises, label } = useSiteConfig();
+
+  const heroPrimaryLabel =
+    label("home.heroCtaPrimary") === "Explore 139 Exercises" ||
+    label("home.heroCtaPrimary") === "Explore 125 Exercises"
+      ? `Explore ${exercises.length} Exercises`
+      : label("home.heroCtaPrimary");
+
   return (
-    <PageWithOutline sections={HOME_OUTLINE} title="Home">
-      {/* HERO */}
-      <section
-        id="hero"
-        className="scroll-mt-24 relative isolate overflow-hidden rounded-2xl border border-border/60 sm:rounded-3xl"
-      >
-        <AthleticImage
-          src={SITE_MEDIA.heroCourt.src}
-          alt={SITE_MEDIA.heroCourt.alt}
-          width={SITE_MEDIA.heroCourt.width}
-          height={SITE_MEDIA.heroCourt.height}
-          decoding="async"
-          className="absolute inset-0 -z-20 h-full w-full object-cover object-center brightness-90 saturate-[1.08]"
-        />
-        <div className="absolute inset-0 -z-10 bg-fade-left" />
-        <div className="absolute inset-0 -z-10 bg-fade-up" />
+    <PageWithOutline title="Auctus Performance" sections={HOME_OUTLINE}>
+      <div className="space-y-16 pb-12 sm:space-y-24">
+        {/* Hero Section with Full-Bleed In-Gym Backdrop Behind Typography */}
+        <section
+          id="hero"
+          className="scroll-mt-24 relative isolate overflow-hidden rounded-2xl border border-border/70 bg-surface sm:rounded-3xl"
+        >
+          <AthleticImage
+            src={SITE_MEDIA.heroCourt.src}
+            alt={SITE_MEDIA.heroCourt.alt}
+            width={SITE_MEDIA.heroCourt.width}
+            height={SITE_MEDIA.heroCourt.height}
+            decoding="async"
+            className="absolute inset-0 -z-20 h-full w-full object-cover object-center opacity-50 brightness-75"
+          />
+          <div className="absolute inset-0 -z-10 bg-fade-left" aria-hidden="true" />
+          <div className="absolute inset-0 -z-10 bg-fade-up" aria-hidden="true" />
+          <div className="absolute inset-0 -z-10 bg-tint opacity-80" aria-hidden="true" />
 
-        <div className="flex min-h-[calc(100svh-8rem)] items-end px-6 pb-14 pt-20 sm:px-10 sm:pb-20 sm:pt-24 lg:pb-24">
-          <div className="min-w-0 max-w-3xl">
-            <span className="block h-[3px] w-16 animate-rise bg-tricolor" aria-hidden="true" />
-            <p className="eyebrow mt-6 animate-rise text-brand-amber">Auctus Performance</p>
-            <h1 className="text-display mt-4 animate-rise text-4xl [animation-delay:80ms] sm:text-6xl lg:text-7xl">
-              Understand the science behind athletics and health
-              <span className="text-sunset">—without wasting time.</span>
-            </h1>
-            <p className="mt-5 max-w-xl animate-rise text-base font-light text-foreground/85 [animation-delay:160ms] sm:text-lg">
-              Exercises, verified nutrition, sports science, and AI video cues.
-            </p>
-            <div className="mt-8 flex animate-rise flex-col gap-3.5 [animation-delay:240ms] sm:flex-row sm:flex-wrap">
-              <Button asChild variant="hero" size="xl" className="min-h-12 w-full sm:w-auto">
-                <Link to="/training">
-                  Explore Training <ArrowRight aria-hidden="true" />
-                </Link>
-              </Button>
-              <Button asChild variant="glass" size="xl" className="min-h-12 w-full sm:w-auto">
-                <Link to="/submit">Try Video Demo</Link>
-              </Button>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* CORE HUBS — COLORFUL GRADIENT FEATURE BOXES */}
-      <section id="platform" className="scroll-mt-24 py-14 sm:py-20">
-        <div className="max-w-xl">
-          <p className="eyebrow text-brand-amber">Platform</p>
-          <h2 className="text-display mt-2.5 text-3xl sm:text-4xl md:text-5xl">
-            Five hubs. Zero clutter.
-          </h2>
-        </div>
-
-        {/* Row 1: Primary 2-Column Gradient Hubs */}
-        <div className="mt-10 grid gap-5 md:grid-cols-2">
-          {PRIMARY_HUBS.map(({ index, icon: Icon, title, body, to, cta, gradientClass }) => (
-            <Link
-              key={title}
-              to={to}
-              className={`group relative flex flex-col justify-between overflow-hidden rounded-2xl border p-8 text-white transition-transform duration-200 hover:-translate-y-0.5 sm:p-10 ${gradientClass}`}
-            >
-              <div
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/25 via-transparent to-white/10"
-              />
-              <div className="relative">
-                <div className="flex items-center justify-between gap-4">
-                  <span className="font-mono text-xs uppercase tracking-[0.18em] text-white/80 tabular-nums">
-                    {index}.
-                  </span>
-                  <Icon className="size-5 text-white/90" aria-hidden="true" />
-                </div>
-                <h3 className="text-display mt-6 text-2xl text-white sm:text-3xl">{title}</h3>
-                <p className="mt-2.5 max-w-md text-sm font-normal text-white/90 sm:text-base">
-                  {body}
-                </p>
-              </div>
-              <p className="relative mt-8 font-mono text-xs uppercase tracking-[0.14em] text-white group-hover:underline">
-                {cta} →
-              </p>
-            </Link>
-          ))}
-        </div>
-
-        {/* Row 2: 3-Column Gradient Hubs */}
-        <div className="mt-5 grid gap-5 md:grid-cols-3">
-          {SECONDARY_HUBS.map(({ index, icon: Icon, title, body, to, cta, gradientClass }) => (
-            <Link
-              key={title}
-              to={to}
-              className={`group relative flex flex-col justify-between overflow-hidden rounded-2xl border p-7 text-white transition-transform duration-200 hover:-translate-y-0.5 sm:p-8 ${gradientClass}`}
-            >
-              <div
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/25 via-transparent to-white/10"
-              />
-              <div className="relative">
-                <div className="flex items-center justify-between gap-4">
-                  <span className="font-mono text-xs uppercase tracking-[0.18em] text-white/80 tabular-nums">
-                    {index}.
-                  </span>
-                  <Icon className="size-4 text-white/90" aria-hidden="true" />
-                </div>
-                <h3 className="text-display mt-5 text-xl text-white sm:text-2xl">{title}</h3>
-                <p className="mt-2 text-sm font-normal text-white/90">{body}</p>
-              </div>
-              <p className="relative mt-7 font-mono text-xs uppercase tracking-[0.14em] text-white group-hover:underline">
-                {cta} →
-              </p>
-            </Link>
-          ))}
-        </div>
-      </section>
-
-      <section id="working-on" className="scroll-mt-24 pb-14 sm:pb-20">
-        <WorkingOnCard />
-      </section>
-
-      <StrideVectorDivider className="w-full text-foreground" />
-
-      {/* AI VIDEO WORKFLOW */}
-      <section id="ai-video" className="scroll-mt-24 py-14 sm:py-20">
-        <div className="grid items-stretch gap-10 lg:grid-cols-2 lg:gap-14">
-          <div className="overflow-hidden rounded-2xl border border-border bg-surface">
-            <AthleticImage
-              src={SITE_MEDIA.trainingGym.src}
-              alt={SITE_MEDIA.trainingGym.alt}
-              width={SITE_MEDIA.trainingGym.width}
-              height={SITE_MEDIA.trainingGym.height}
-              loading="lazy"
-              decoding="async"
-              className="aspect-[4/3] w-full object-cover saturate-[1.08] lg:h-full"
+          <div className="relative px-6 py-12 sm:px-10 sm:py-16 lg:px-12 lg:py-20">
+            <span
+              className="block h-[3px] w-24 rounded-full bg-gradient-to-r from-[var(--brand-amber)] via-[var(--brand-coral)] via-[var(--brand-rose)] via-[var(--brand-violet)] to-[var(--brand-teal)]"
+              aria-hidden="true"
             />
-          </div>
-          <div className="flex flex-col justify-center">
-            <p className="eyebrow text-brand-orange">AI Video</p>
-            <h2 className="text-display mt-2.5 text-3xl sm:text-4xl md:text-5xl">
-              Film a rep. Get clear cues.
-            </h2>
-            <ol className="mt-7 space-y-5">
-              {[
-                ["Upload clip or YouTube link", "MP4, MOV, WebM, or public video URL."],
-                ["Add exercise notes", "Tag the movement and what felt off."],
-                ["Review drills & fixes", "Strengths, form adjustments, and corrective drills."],
-              ].map(([t, b], i) => (
-                <li key={t} className="flex gap-4">
-                  <span className="pt-0.5 font-mono text-sm text-brand-amber tabular-nums">
-                    0{i + 1}
-                  </span>
-                  <div>
-                    <h3 className="text-base font-medium tracking-tight text-foreground sm:text-lg">
-                      {t}
-                    </h3>
-                    <p className="mt-1 text-sm font-light text-muted-foreground">{b}</p>
-                  </div>
-                </li>
-              ))}
-            </ol>
-            <div className="mt-8">
-              <Button asChild variant="hero" size="lg" className="min-h-12 w-full sm:w-auto">
-                <Link to="/submit">
-                  Open AI Video <ArrowRight aria-hidden="true" />
+            <p className="eyebrow mt-5 inline-flex items-center gap-2 text-brand-amber">
+              <span className="size-2 rounded-full bg-brand-amber" />
+              Auctus Performance
+            </p>
+            <h1 className="text-display mt-3 max-w-4xl text-3xl font-bold tracking-tight text-foreground sm:text-5xl lg:text-6xl">
+              {label("home.heroTitle")}
+              <span className="text-sunset">{label("home.heroAccent")}</span>
+            </h1>
+            <p className="mt-5 max-w-xl text-base leading-relaxed text-foreground/85 sm:text-lg">
+              {label("home.heroSubtitle")}
+            </p>
+
+            <div className="mt-7 flex flex-wrap items-center gap-3">
+              <Button asChild variant="hero" size="lg" className="min-h-11 gap-2">
+                <Link to="/training">
+                  {heroPrimaryLabel}
+                  <ArrowRight className="size-4" aria-hidden="true" />
                 </Link>
               </Button>
+              <Button asChild variant="glass" size="lg" className="min-h-11">
+                <Link to="/submit">{label("home.heroCtaSecondary")}</Link>
+              </Button>
+            </div>
+
+            <div className="mt-9 flex flex-wrap items-center gap-6 border-t border-border/70 pt-6 font-mono text-xs text-foreground/80">
+              <div>
+                <span className="text-display text-gradient-accent block text-2xl font-bold tabular-nums">
+                  {exercises.length}
+                </span>
+                <span>Curated Exercises</span>
+              </div>
+              <div className="h-8 w-px bg-border/60" aria-hidden="true" />
+              <div>
+                <span className="text-display text-gradient-accent block text-2xl font-bold tabular-nums">
+                  26
+                </span>
+                <span>Essential Nutrients</span>
+              </div>
+              <div className="h-8 w-px bg-border/60" aria-hidden="true" />
+              <div>
+                <span className="text-display text-gradient-accent block text-2xl font-bold tabular-nums">
+                  100%
+                </span>
+                <span>Evidence-Based</span>
+              </div>
             </div>
           </div>
-        </div>
-      </section>
+        </section>
 
-      {/* INTERACTIVE FAQ */}
-      <FaqSection id="faq" />
+        {/* Five Platform Hubs (Gradient Cards) */}
+        <section id="platform" className="scroll-mt-24">
+          <div className="flex flex-col items-start justify-between gap-3 sm:flex-row sm:items-end">
+            <div>
+              <span className="font-mono text-xs uppercase tracking-wider text-brand-amber">
+                The Ecosystem
+              </span>
+              <h2 className="text-display mt-1 text-2xl font-bold tracking-tight text-foreground sm:text-3xl">
+                Five Specialized <span className="text-sunset">Athletic Hubs</span>
+              </h2>
+            </div>
+            <p className="text-xs text-muted-foreground">
+              Everything athletes and coaches need in one scannable platform.
+            </p>
+          </div>
 
-      {/* BOTTOM CTA */}
-      <section id="get-started" className="scroll-mt-24 pt-14 sm:pt-20">
-        <div className="relative isolate overflow-hidden rounded-3xl border border-border p-8 sm:p-12 md:p-16">
+          <div className="mt-6 grid gap-4 sm:grid-cols-2">
+            {PRIMARY_HUBS.map((hub) => {
+              const Icon = hub.icon;
+              return (
+                <div
+                  key={hub.index}
+                  className={`relative overflow-hidden rounded-2xl border p-6 text-white shadow-lg transition-transform hover:-translate-y-0.5 ${hub.gradientClass}`}
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="font-mono text-xs font-semibold tracking-widest text-white/70">
+                      {hub.index}
+                    </span>
+                    <span className="rounded-full bg-black/20 p-2 backdrop-blur-sm">
+                      <Icon className="size-5 text-white" aria-hidden="true" />
+                    </span>
+                  </div>
+                  <h3 className="mt-4 text-xl font-bold tracking-tight text-white">
+                    {hub.index === "01" ? label("nav.training") : hub.title}
+                  </h3>
+                  <p className="mt-2 text-sm text-white/90">
+                    {hub.index === "01"
+                      ? `${exercises.length} curated exercises, muscle filters & workout builder.`
+                      : hub.body}
+                  </p>
+                  <div className="mt-5">
+                    <Button
+                      asChild
+                      size="sm"
+                      className="border border-white/20 bg-white/10 text-white backdrop-blur-sm hover:bg-white/20"
+                    >
+                      <Link to={hub.to}>
+                        {hub.cta}
+                        <ArrowRight className="ml-1.5 size-3.5" aria-hidden="true" />
+                      </Link>
+                    </Button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          <div className="mt-4 grid gap-4 sm:grid-cols-3">
+            {SECONDARY_HUBS.map((hub) => {
+              const Icon = hub.icon;
+              return (
+                <div
+                  key={hub.index}
+                  className={`relative overflow-hidden rounded-2xl border p-5 text-white shadow-md transition-transform hover:-translate-y-0.5 ${hub.gradientClass}`}
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="font-mono text-xs font-semibold tracking-widest text-white/70">
+                      {hub.index}
+                    </span>
+                    <span className="rounded-full bg-black/20 p-1.5 backdrop-blur-sm">
+                      <Icon className="size-4 text-white" aria-hidden="true" />
+                    </span>
+                  </div>
+                  <h3 className="mt-3 text-lg font-bold tracking-tight text-white">{hub.title}</h3>
+                  <p className="mt-1 text-xs text-white/85">{hub.body}</p>
+                  <div className="mt-4">
+                    <Button
+                      asChild
+                      size="sm"
+                      className="h-8 border border-white/20 bg-white/10 text-xs text-white backdrop-blur-sm hover:bg-white/20"
+                    >
+                      <Link to={hub.to}>
+                        {hub.cta}
+                        <ArrowRight className="ml-1 size-3" aria-hidden="true" />
+                      </Link>
+                    </Button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Interactive Biomechanical Trajectory Panel */}
+          <div className="mt-6 rounded-2xl border border-border/80 bg-surface/90 p-5 backdrop-blur-sm sm:p-7">
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <span className="font-mono text-xs uppercase tracking-wider text-brand-amber">
+                  Interactive Biomechanics
+                </span>
+                <h3 className="text-display mt-0.5 text-lg font-semibold tracking-tight text-foreground sm:text-xl">
+                  Kinetic Force Trajectory & Muscle Tension Profiles
+                </h3>
+              </div>
+              <p className="text-xs text-muted-foreground sm:max-w-xs sm:text-right">
+                Toggle curves to inspect Rate of Force Development, Force-Velocity, and Tendon
+                Stretch-Shortening mechanics.
+              </p>
+            </div>
+            <ForceCurveAccent className="mt-4 w-full" interactive />
+          </div>
+        </section>
+
+        <StrideVectorDivider />
+
+        {/* What Are You Working On Smart Router */}
+        <section id="working-on" className="scroll-mt-24 space-y-3">
+          <div>
+            <span className="font-mono text-xs uppercase tracking-wider text-brand-amber">
+              Guided Routing
+            </span>
+            <p className="mt-1 text-xs text-muted-foreground">
+              Tell us what you are training or working through—we match and open the most relevant
+              hub automatically.
+            </p>
+          </div>
+          <WorkingOnCard routeOnSubmit defaultOpen={false} />
+        </section>
+
+        {/* AI Video Analyzer Showcase */}
+        <section
+          id="ai-video"
+          className="scroll-mt-24 relative isolate overflow-hidden rounded-3xl border border-border/80 bg-surface/65 p-6 sm:p-10"
+        >
+          <div className="grid gap-8 lg:grid-cols-2 lg:items-center">
+            <div>
+              <span className="font-mono text-xs uppercase tracking-wider text-brand-amber">
+                Video Biomechanics
+              </span>
+              <h2 className="text-display mt-2 text-2xl font-bold tracking-tight text-foreground sm:text-3xl">
+                AI Technique &amp; <span className="text-gradient-accent">Movement Cues</span>
+              </h2>
+              <p className="mt-3 text-sm text-muted-foreground">
+                Upload a training clip (.mp4, .mov, .webm) or paste a public YouTube link. Our
+                sports-science model breaks down:
+              </p>
+              <ul className="mt-4 space-y-2 text-xs text-muted-foreground">
+                <li className="flex items-center gap-2">
+                  <span className="size-1.5 rounded-full bg-emerald-400" />
+                  <strong className="text-foreground">What Went Well:</strong> Key mechanical
+                  strengths &amp; joint paths.
+                </li>
+                <li className="flex items-center gap-2">
+                  <span className="size-1.5 rounded-full bg-amber-400" />
+                  <strong className="text-foreground">Areas to Improve:</strong> Specific posture
+                  leaks or timing breakdowns.
+                </li>
+                <li className="flex items-center gap-2">
+                  <span className="size-1.5 rounded-full bg-indigo-400" />
+                  <strong className="text-foreground">Corrective Drills:</strong> Concrete cues with
+                  exact sets and reps.
+                </li>
+              </ul>
+              <div className="mt-6">
+                <Button asChild variant="hero" size="sm" className="min-h-10">
+                  <Link to="/submit">Upload Exercise Clip</Link>
+                </Button>
+              </div>
+            </div>
+
+            <div className="relative overflow-hidden rounded-2xl border border-border bg-background p-4 shadow-xl">
+              <div className="mb-3 overflow-hidden rounded-xl border border-border/60">
+                <AthleticImage
+                  src={SITE_MEDIA.coachLab.src}
+                  alt={SITE_MEDIA.coachLab.alt}
+                  width={SITE_MEDIA.coachLab.width}
+                  height={SITE_MEDIA.coachLab.height}
+                  loading="lazy"
+                  decoding="async"
+                  className="aspect-[16/8] w-full object-cover object-center"
+                />
+              </div>
+              <div className="rounded-xl border border-border/60 bg-surface/50">
+                <button
+                  type="button"
+                  aria-expanded={sampleOpen}
+                  onClick={() => setSampleOpen((prev) => !prev)}
+                  className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-surface/80"
+                >
+                  <div className="flex items-center gap-2">
+                    <span className="size-2 rounded-full bg-emerald-400" />
+                    <span className="text-xs font-semibold text-foreground">
+                      Sample Breakdown: Barbell Back Squat
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className="font-mono text-xs text-brand-amber">8/10</span>
+                    <ChevronDown
+                      className={`size-4 text-muted-foreground transition-transform duration-200 ${sampleOpen ? "rotate-180" : ""}`}
+                      aria-hidden="true"
+                    />
+                  </div>
+                </button>
+                {sampleOpen && (
+                  <div className="space-y-2 border-t border-border/60 px-4 py-3 text-xs text-muted-foreground">
+                    <p>
+                      <strong className="text-foreground">Strengths:</strong> Vertical bar path with
+                      solid heel contact and knee tracking.
+                    </p>
+                    <p>
+                      <strong className="text-foreground">Fix:</strong> Minor thoracic rounding in
+                      bottom reversal.
+                    </p>
+                    <p className="rounded-lg bg-surface p-2 font-mono text-[0.68rem] text-brand-amber">
+                      Cue: &ldquo;Chest stays proud; spread the floor through mid-foot.&rdquo;
+                    </p>
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* FAQ Section */}
+        <section id="faq" className="scroll-mt-24">
+          <div className="max-w-2xl">
+            <span className="font-mono text-xs uppercase tracking-wider text-brand-amber">
+              Clarity &amp; Science
+            </span>
+            <h2 className="text-display mt-1 text-2xl font-bold tracking-tight text-foreground sm:text-3xl">
+              Frequently Asked <span className="text-sunset">Questions</span>
+            </h2>
+            <p className="mt-2 text-xs text-muted-foreground">
+              Straightforward answers about our athletic methodology and platform access.
+            </p>
+          </div>
+          <div className="mt-6 max-w-3xl">
+            <FaqSection />
+          </div>
+        </section>
+
+        {/* Get Started CTA with Subtle Arena Backdrop */}
+        <section
+          id="get-started"
+          className="scroll-mt-24 relative isolate overflow-hidden rounded-3xl border border-border bg-surface p-8 text-center sm:p-12"
+        >
           <AthleticImage
             src={SITE_MEDIA.arenaCta.src}
             alt={SITE_MEDIA.arenaCta.alt}
@@ -284,24 +441,26 @@ function Landing() {
             height={SITE_MEDIA.arenaCta.height}
             loading="lazy"
             decoding="async"
-            className="absolute inset-0 -z-20 h-full w-full object-cover brightness-85 saturate-[1.08]"
+            className="absolute inset-0 -z-20 h-full w-full object-cover object-center opacity-25 brightness-75"
           />
-          <div className="absolute inset-0 -z-10 bg-tint" />
-          <div className="relative flex flex-col gap-6 md:flex-row md:items-end md:justify-between md:gap-8">
-            <div>
-              <span className="block h-[3px] w-16 bg-tricolor" aria-hidden="true" />
-              <h2 className="text-display mt-5 max-w-xl text-3xl sm:text-4xl md:text-5xl">
-                Train with clearer feedback.
-              </h2>
-            </div>
-            <Button asChild size="xl" variant="hero" className="min-h-12 w-full shrink-0 sm:w-auto">
-              <Link to="/auth" search={{ mode: "signup" }}>
-                Create Account <ArrowRight aria-hidden="true" />
-              </Link>
+          <div className="absolute inset-0 -z-10 bg-tint opacity-90" aria-hidden="true" />
+          <h2 className="text-display relative text-2xl font-bold tracking-tight text-foreground sm:text-3xl">
+            Ready to train with <span className="text-sunset">evidence instead of guesswork?</span>
+          </h2>
+          <p className="relative mx-auto mt-3 max-w-xl text-sm text-foreground/85">
+            Explore {exercises.length} curated exercises, review nutrition targets, and build custom
+            athletic sessions with zero fluff.
+          </p>
+          <div className="relative mt-6 flex flex-wrap justify-center gap-3">
+            <Button asChild variant="hero" size="lg">
+              <Link to="/training">Open Exercise Library</Link>
+            </Button>
+            <Button asChild variant="glass" size="lg">
+              <Link to="/nutrition">View Nutrition Hub</Link>
             </Button>
           </div>
-        </div>
-      </section>
+        </section>
+      </div>
     </PageWithOutline>
   );
 }

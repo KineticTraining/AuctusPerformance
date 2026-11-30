@@ -4,6 +4,9 @@ import { PLYO_SAQ_MOBILITY_EXERCISES } from "./catalog-plyo-saq-mobility";
 import { UPPER_BODY_EXERCISES } from "./catalog-upper";
 import type { ExerciseEntry } from "./types";
 
+export * from "./muscle-anatomy";
+export * from "./muscle-hierarchy";
+export * from "./progressions";
 export * from "./types";
 
 export const TRAINING_EXERCISES: ExerciseEntry[] = [

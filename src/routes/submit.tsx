@@ -4,6 +4,7 @@ import { useServerFn } from "@tanstack/react-start";
 import {
   AlertCircle,
   CheckCircle2,
+  ChevronDown,
   Dumbbell,
   Film,
   Flag,
@@ -394,6 +395,8 @@ function SubmitPage() {
 
   // Interactive Demo + Flag for Deeper Review states
   const [selectedDemoId, setSelectedDemoId] = useState<string>(DEMO_PRESETS[0]!.id);
+  const [demoPresetsOpen, setDemoPresetsOpen] = useState(false);
+  const [flaggedQueueOpen, setFlaggedQueueOpen] = useState(false);
   const [demoSubmissions, setDemoSubmissions] = useState<DemoSubmission[]>([]);
   const [demoBusy, setDemoBusy] = useState(false);
   const [previewTier, setPreviewTier] = useState<PreviewTier>("free");
@@ -884,33 +887,53 @@ function SubmitPage() {
       <section
         id="video-demo"
         aria-label="Interactive AI Video Demo"
-        className="mb-8 scroll-mt-24 rounded-2xl border border-brand-amber/40 bg-surface p-5 sm:p-6"
+        className="mb-7 scroll-mt-24 rounded-2xl border border-brand-amber/40 bg-surface p-4 sm:p-5"
       >
-        <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-          <div className="max-w-xl">
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+          <div className="min-w-0">
             <p className="eyebrow text-brand-amber">Interactive Demo</p>
-            <h2 className="text-display mt-1.5 text-2xl text-foreground">
-              Preview AI Analysis &amp; Flagging
+            <h2 className="text-display mt-1 text-xl text-foreground sm:text-2xl">
+              Preview AI Analysis
             </h2>
           </div>
 
-          <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center">
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              aria-expanded={demoPresetsOpen}
+              onClick={() => setDemoPresetsOpen((prev) => !prev)}
+              className="min-h-9 gap-1.5 whitespace-nowrap text-xs"
+            >
+              <span>
+                Preset:{" "}
+                {DEMO_PRESETS.find((p) => p.id === selectedDemoId)?.label ?? DEMO_PRESETS[0]!.label}
+              </span>
+              <ChevronDown
+                className={cn(
+                  "size-3.5 transition-transform duration-200",
+                  demoPresetsOpen && "rotate-180",
+                )}
+                aria-hidden="true"
+              />
+            </Button>
             <Button
               type="button"
               variant="outline"
               size="sm"
               onClick={handleTogglePreviewTier}
-              className="min-h-10 whitespace-nowrap"
+              className="min-h-9 whitespace-nowrap text-xs"
             >
-              {previewTier === "pro_preview" ? "Pro Preview: Active" : "Try Pro Preview"}
+              {previewTier === "pro_preview" ? "Pro Preview: On" : "Try Pro Preview"}
             </Button>
             <Button
               type="button"
               variant="hero"
-              size="default"
+              size="sm"
               disabled={isBusy}
               onClick={() => runInteractiveDemo()}
-              className="min-h-10 gap-2 whitespace-nowrap"
+              className="min-h-9 gap-2 whitespace-nowrap"
             >
               {demoBusy ? (
                 <Loader2 className="size-4 animate-spin" aria-hidden="true" />
@@ -922,32 +945,39 @@ function SubmitPage() {
           </div>
         </div>
 
-        <div className="mt-4 flex flex-wrap gap-2 border-t border-border/60 pt-4">
-          {DEMO_PRESETS.map((preset) => {
-            const active = selectedDemoId === preset.id;
-            return (
-              <button
-                key={preset.id}
-                type="button"
-                onClick={() => setSelectedDemoId(preset.id)}
-                className={cn(
-                  "min-h-10 rounded-lg border px-3.5 py-1.5 text-xs font-medium whitespace-nowrap transition-colors",
-                  active
-                    ? "border-brand-amber bg-primary text-primary-foreground"
-                    : "border-border bg-background/60 text-muted-foreground hover:text-foreground",
-                )}
-              >
-                {preset.label} ({preset.sport})
-              </button>
-            );
-          })}
-        </div>
+        {demoPresetsOpen && (
+          <div className="mt-3 flex flex-wrap gap-2 border-t border-border/60 pt-3">
+            {DEMO_PRESETS.map((preset) => {
+              const active = selectedDemoId === preset.id;
+              return (
+                <button
+                  key={preset.id}
+                  type="button"
+                  onClick={() => {
+                    setSelectedDemoId(preset.id);
+                    setDemoPresetsOpen(false);
+                  }}
+                  className={cn(
+                    "min-h-9 rounded-lg border px-3 py-1.5 text-xs font-medium whitespace-nowrap transition-colors",
+                    active
+                      ? "border-brand-amber bg-primary text-primary-foreground"
+                      : "border-border bg-background/60 text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  {preset.label} ({preset.sport})
+                </button>
+              );
+            })}
+          </div>
+        )}
       </section>
 
       <div className="grid gap-10 lg:grid-cols-[1fr_1.25fr] lg:gap-12">
         <section id="video-upload" className="min-w-0 scroll-mt-24">
           <p className="eyebrow text-brand-amber">AI Video</p>
-          <h1 className="text-display mt-2 text-3xl sm:text-5xl">Upload &amp; Analyze</h1>
+          <h1 className="text-display mt-2 text-3xl sm:text-5xl">
+            Upload &amp; <span className="text-sunset">Analyze</span>
+          </h1>
           <p className="mt-2.5 text-sm text-muted-foreground">
             Upload an MP4/MOV/WebM clip or paste a public YouTube link.
           </p>
@@ -1305,59 +1335,76 @@ function SubmitPage() {
 
         {/* ANALYSIS HISTORY, FLAG FOR DEEPER REVIEW TRACKER & STRUCTURED COACHING CARDS */}
         <div className="min-w-0 space-y-6">
-          {/* FLAGGED FOR DEEPER REVIEW TRACKER */}
+          {/* EXPANDABLE FLAGGED FOR DEEPER REVIEW TRACKER */}
           <section
             id="video-flagged"
             aria-label="Flagged for Deeper Review Queue"
-            className="scroll-mt-24 rounded-2xl border border-border bg-surface p-5 sm:p-6"
+            className="scroll-mt-24 rounded-2xl border border-border bg-surface"
           >
-            <div className="flex flex-wrap items-center justify-between gap-2">
+            <button
+              type="button"
+              aria-expanded={flaggedQueueOpen || flaggedSubmissions.length > 0}
+              onClick={() => setFlaggedQueueOpen((prev) => !prev)}
+              className="flex w-full items-center justify-between gap-3 px-5 py-4 text-left transition-colors hover:bg-background/35"
+            >
               <div className="flex items-center gap-2">
                 <Flag className="size-4 text-brand-amber" aria-hidden="true" />
-                <h2 className="text-display text-xl text-foreground">Flagged for Deeper Review</h2>
+                <h2 className="text-display text-lg text-foreground sm:text-xl">
+                  Flagged for Deeper Review ({flaggedSubmissions.length})
+                </h2>
               </div>
-              <span className="font-mono text-xs text-muted-foreground tabular-nums">
-                {flaggedSubmissions.length} tracked (Pro feature · Demo active)
+              <span className="inline-flex shrink-0 items-center gap-1.5 font-mono text-[0.68rem] uppercase tracking-[0.14em] text-muted-foreground">
+                {flaggedQueueOpen || flaggedSubmissions.length > 0 ? "Open" : "Expand"}
+                <ChevronDown
+                  className={cn(
+                    "size-4 text-brand-amber transition-transform duration-200",
+                    (flaggedQueueOpen || flaggedSubmissions.length > 0) && "rotate-180",
+                  )}
+                  aria-hidden="true"
+                />
               </span>
-            </div>
+            </button>
 
-            {flaggedSubmissions.length === 0 ? (
-              <p className="mt-2.5 text-xs font-light leading-relaxed text-muted-foreground">
-                Flag any completed AI analysis below with a note (for example, joint discomfort or
-                left/right asymmetry) to track it for deeper frame-by-frame review.
-              </p>
-            ) : (
-              <ul className="mt-4 divide-y divide-border/70 border-t border-border/70">
-                {flaggedSubmissions.map((item) => (
-                  <li key={`flag-${item.id}`} className="py-3 first:pt-3 last:pb-0">
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="min-w-0 flex-1">
-                        <p className="font-mono text-[0.65rem] uppercase tracking-[0.12em] text-brand-amber">
-                          {item.flag_focus ?? "Form Breakdown"} ·{" "}
-                          {item.flag_status === "reviewed"
-                            ? "Reviewed"
-                            : "Queued for Deeper Review"}
-                        </p>
-                        <p className="mt-0.5 truncate text-sm font-medium text-foreground">
-                          {item.title}
-                        </p>
-                        {item.flag_note && (
-                          <p className="mt-1 text-xs font-light leading-relaxed text-muted-foreground">
-                            &ldquo;{item.flag_note}&rdquo;
-                          </p>
-                        )}
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => handleUnflag(item)}
-                        className="shrink-0 font-mono text-[0.65rem] uppercase tracking-[0.12em] text-muted-foreground underline underline-offset-4 hover:text-destructive"
-                      >
-                        Remove flag
-                      </button>
-                    </div>
-                  </li>
-                ))}
-              </ul>
+            {(flaggedQueueOpen || flaggedSubmissions.length > 0) && (
+              <div className="border-t border-border/70 px-5 pb-4 pt-3">
+                {flaggedSubmissions.length === 0 ? (
+                  <p className="text-xs font-light leading-relaxed text-muted-foreground">
+                    Flag any completed analysis below with a note for deeper review.
+                  </p>
+                ) : (
+                  <ul className="divide-y divide-border/70">
+                    {flaggedSubmissions.map((item) => (
+                      <li key={`flag-${item.id}`} className="py-3 first:pt-1 last:pb-0">
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="min-w-0 flex-1">
+                            <p className="font-mono text-[0.65rem] uppercase tracking-[0.12em] text-brand-amber">
+                              {item.flag_focus ?? "Form Breakdown"} ·{" "}
+                              {item.flag_status === "reviewed"
+                                ? "Reviewed"
+                                : "Queued for Deeper Review"}
+                            </p>
+                            <p className="mt-0.5 truncate text-sm font-medium text-foreground">
+                              {item.title}
+                            </p>
+                            {item.flag_note && (
+                              <p className="mt-1 text-xs font-light leading-relaxed text-muted-foreground">
+                                &ldquo;{item.flag_note}&rdquo;
+                              </p>
+                            )}
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => handleUnflag(item)}
+                            className="shrink-0 font-mono text-[0.65rem] uppercase tracking-[0.12em] text-muted-foreground underline underline-offset-4 hover:text-destructive"
+                          >
+                            Remove flag
+                          </button>
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
             )}
           </section>
 

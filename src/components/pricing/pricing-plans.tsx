@@ -44,7 +44,7 @@ export type PricingPlansProps = {
 };
 
 const FREE_TIER_HIGHLIGHTS = [
-  "Browse all 406 exercises across 12 movement categories & filters",
+  "Browse all 139 essential exercises across Equipment Level, Purpose & 3D muscle filters",
   "Read Latest Science (Training, Recovery, Nutrition) with info popovers & sport filters",
   "Explore the 26-nutrient Reference & interactive vitamin/mineral priority graphic",
   "Rate articles (5-star) & join community comment discussions",
@@ -220,7 +220,7 @@ export function PricingPlans({ sessionId, canceled, returnPath = "/pricing" }: P
               </span>
             </div>
             <h1 className="text-display mt-3 max-w-2xl text-4xl sm:text-5xl md:text-6xl">
-              Free core access. Pro coaching depth.
+              Free core access. <span className="text-sunset">Pro coaching depth.</span>
             </h1>
           </div>
 

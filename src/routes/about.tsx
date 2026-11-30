@@ -62,7 +62,7 @@ const PLATFORM_PILLARS = [
   {
     title: "Training Library & Workout Builder",
     detail:
-      "230+ exercises across 12 movement categories with smart prescriptions, muscle/equipment filters, and session builder.",
+      "139 essential exercises organized across core movement patterns with Equipment Level & Purpose filters and session builder.",
     to: "/training" as const,
   },
   {
@@ -100,7 +100,8 @@ function AboutPage() {
         <div className="mt-4 grid items-center gap-12 lg:grid-cols-[1.15fr_1fr]">
           <div>
             <h1 className="text-display text-4xl sm:text-5xl md:text-6xl">
-              Understand the science behind athletics and health—without wasting time.
+              Understand the science behind athletics and health—
+              <span className="text-sunset">without wasting time.</span>
             </h1>
             <p className="mt-6 max-w-2xl text-base font-light leading-relaxed text-muted-foreground sm:text-lg">
               Reliable sports science, practical nutrition data, and objective movement feedback are

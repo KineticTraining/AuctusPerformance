@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import {
   CheckSquare,
@@ -7,15 +7,19 @@ import {
   KeyRound,
   Loader2,
   Lock,
+  Pencil,
   Plus,
+  Search,
   Square,
   Trash2,
   Unlock,
 } from "lucide-react";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { toast } from "sonner";
 
 import { PageWithOutline, type OutlineSection } from "@/components/site/page-outline";
+import { AdminExerciseEditorDialog } from "@/components/training/admin-exercise-editor-dialog";
+import { AdminSiteEditorPanel } from "@/components/training/admin-site-editor-dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -27,6 +31,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { useSiteConfig } from "@/hooks/use-site-config";
 import {
   adminStatusQuery,
   claimAdminKeyFn,
@@ -40,12 +45,49 @@ import {
   upsertCmsNutrition,
   validateAdminToken,
 } from "@/lib/cms.functions";
+import {
+  EXERCISE_IMAGE_REMOVED_SENTINEL,
+  EXERCISE_IMAGES_EVENT,
+  loadLocalCustomExerciseImages,
+  mergeExerciseImages,
+  writeLocalCustomExerciseImages,
+} from "@/lib/exercise-images";
+import {
+  customExerciseImagesQuery,
+  removeCustomExerciseImageFn,
+  saveCustomExerciseImageFn,
+} from "@/lib/exercise-images.functions";
+import {
+  EXERCISE_OVERRIDES_EVENT,
+  loadLocalExerciseOverrides,
+  mergeExerciseOverrides,
+  writeLocalExerciseOverrides,
+  type ExerciseOverride,
+  type ExerciseOverrideMap,
+} from "@/lib/exercise-overrides";
+import {
+  resetExerciseOverrideFn,
+  saveExerciseOverrideFn,
+} from "@/lib/exercise-overrides.functions";
 import type {
   ArticleSeedRow,
   ArticleSource,
   NewsletterIssue,
   NutrientEntry,
 } from "@/lib/mock-seed";
+import {
+  buildEffectiveExercises,
+  writeLocalSiteConfig,
+  type CustomFilterOptions,
+  type SiteAdminConfig,
+} from "@/lib/site-config";
+import {
+  deleteCatalogExerciseFn,
+  restoreCatalogExerciseFn,
+  saveCustomFiltersFn,
+  saveUiLabelsFn,
+  upsertCustomExerciseFn,
+} from "@/lib/site-config.functions";
 import {
   AGE_GROUPS,
   ARTICLE_CATEGORIES,
@@ -56,11 +98,12 @@ import {
   type ExperienceLevel,
   type NutritionGroup,
 } from "@/lib/sports";
+import { TRAINING_EXERCISES, type ExerciseEntry } from "@/lib/training";
 import { cn } from "@/lib/utils";
 
 const ADMIN_TOKEN_STORAGE_KEY = "auctus_admin_session_token";
 
-type AdminTab = "articles" | "newsletters" | "nutrition";
+type AdminTab = "articles" | "newsletters" | "nutrition" | "exercises" | "site";
 
 const ADMIN_OUTLINE: OutlineSection[] = [
   { id: "admin-overview", label: "Studio Overview" },
@@ -99,6 +142,7 @@ export function AdminStudio() {
   const [authError, setAuthError] = useState<string | null>(null);
 
   const [activeTab, setActiveTab] = useState<AdminTab>("articles");
+  const { config: siteConfig, storageBackend, exercises: siteExercises } = useSiteConfig();
   const [articles, setArticles] = useState<ArticleSeedRow[]>([]);
   const [newsletters, setNewsletters] = useState<NewsletterIssue[]>([]);
   const [nutrition, setNutrition] = useState<NutrientEntry[]>([]);
@@ -325,6 +369,11 @@ export function AdminStudio() {
 
         <div className="flex flex-wrap items-center gap-3">
           <Button asChild variant="outline" size="sm">
+            <Link to="/training">
+              View Training Library <ExternalLink className="size-3.5" aria-hidden="true" />
+            </Link>
+          </Button>
+          <Button asChild variant="outline" size="sm">
             <Link to="/articles">
               View Latest Science <ExternalLink className="size-3.5" aria-hidden="true" />
             </Link>
@@ -347,6 +396,8 @@ export function AdminStudio() {
               ["articles", `Articles & Data Conclusions (${articles.length})`],
               ["newsletters", `Newsletters (${newsletters.length})`],
               ["nutrition", `Nutrient Guide (${nutrition.length})`],
+              ["exercises", `Exercises (${siteExercises.length})`],
+              ["site", "Site Labels & Filters"],
             ] as const
           ).map(([tab, label]) => (
             <button
@@ -354,7 +405,7 @@ export function AdminStudio() {
               type="button"
               onClick={() => setActiveTab(tab)}
               className={cn(
-                "min-h-11 rounded-full border px-4 py-2 text-sm transition-colors",
+                "min-h-11 rounded-full border px-4 py-2 text-sm whitespace-nowrap transition-colors",
                 activeTab === tab
                   ? "border-brand-amber bg-primary text-primary-foreground"
                   : "border-border text-muted-foreground hover:text-foreground",
@@ -365,7 +416,7 @@ export function AdminStudio() {
           ))}
         </div>
 
-        {loadingContent ? (
+        {loadingContent && activeTab !== "exercises" && activeTab !== "site" ? (
           <div className="flex items-center justify-center py-20">
             <Loader2 className="size-7 animate-spin text-brand-amber" />
           </div>
@@ -399,7 +450,7 @@ export function AdminStudio() {
               invalidatePublicContent();
             }}
           />
-        ) : (
+        ) : activeTab === "nutrition" ? (
           <NutritionEditor
             adminToken={adminToken}
             entries={nutrition}
@@ -413,6 +464,14 @@ export function AdminStudio() {
               await refreshCmsContent(adminToken);
               invalidatePublicContent();
             }}
+          />
+        ) : activeTab === "exercises" ? (
+          <ExercisesAdminEditor adminToken={adminToken} />
+        ) : (
+          <SiteLabelsAndFiltersAdminTab
+            adminToken={adminToken}
+            siteConfig={siteConfig}
+            storageBackend={storageBackend}
           />
         )}
       </section>
@@ -1411,6 +1470,506 @@ function TagToggleGroup({
           );
         })}
       </div>
+    </div>
+  );
+}
+
+function SiteLabelsAndFiltersAdminTab({
+  adminToken,
+  siteConfig,
+  storageBackend,
+}: {
+  adminToken: string;
+  siteConfig: SiteAdminConfig;
+  storageBackend: "supabase" | "local";
+}) {
+  const queryClient = useQueryClient();
+  const saveFiltersFn = useServerFn(saveCustomFiltersFn);
+  const saveLabelsFn = useServerFn(saveUiLabelsFn);
+  const [saving, setSaving] = useState(false);
+
+  async function handleSaveCustomFilters(nextFilters: CustomFilterOptions) {
+    setSaving(true);
+    try {
+      const res = await saveFiltersFn({
+        data: { adminToken, customFilters: nextFilters },
+      });
+      writeLocalSiteConfig(res.config);
+      queryClient.setQueryData(["site-admin-config"], res);
+      toast.success("Custom filter options saved.");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not save custom filter options.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleSaveUiLabels(nextLabels: Record<string, string>) {
+    setSaving(true);
+    try {
+      const res = await saveLabelsFn({
+        data: { adminToken, uiLabels: nextLabels },
+      });
+      writeLocalSiteConfig(res.config);
+      queryClient.setQueryData(["site-admin-config"], res);
+      toast.success("Site UI labels saved.");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not save site labels.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div className="mt-8 rounded-2xl border border-border bg-surface p-5 sm:p-7">
+      <div className="mb-5 border-b border-border/60 pb-4">
+        <p className="eyebrow text-brand-amber">Global Site Controls</p>
+        <h2 className="text-display mt-1 text-2xl text-foreground">
+          Custom Filters &amp; Editable UI Labels
+        </h2>
+        <p className="mt-1 text-xs text-muted-foreground">
+          Add or remove custom filter options across Training and customize tab names, section
+          headings, and button copy site-wide.
+        </p>
+      </div>
+      <AdminSiteEditorPanel
+        customFilters={siteConfig.customFilters}
+        uiLabels={siteConfig.uiLabels}
+        storageBackend={storageBackend}
+        saving={saving}
+        onSaveCustomFilters={handleSaveCustomFilters}
+        onSaveUiLabels={handleSaveUiLabels}
+      />
+    </div>
+  );
+}
+
+function ExercisesAdminEditor({ adminToken }: { adminToken: string }) {
+  const queryClient = useQueryClient();
+  const { config: siteConfig, filterOptions } = useSiteConfig();
+  const imagesQuery = useQuery(customExerciseImagesQuery());
+
+  const saveOverrideFn = useServerFn(saveExerciseOverrideFn);
+  const resetOverrideFn = useServerFn(resetExerciseOverrideFn);
+  const saveImageFn = useServerFn(saveCustomExerciseImageFn);
+  const removeImageFn = useServerFn(removeCustomExerciseImageFn);
+  const upsertExerciseFn = useServerFn(upsertCustomExerciseFn);
+  const deleteExerciseFn = useServerFn(deleteCatalogExerciseFn);
+  const restoreExerciseFn = useServerFn(restoreCatalogExerciseFn);
+  const saveFiltersFn = useServerFn(saveCustomFiltersFn);
+
+  const [localOverrides, setLocalOverrides] = useState<ExerciseOverrideMap>({});
+  const [localImages, setLocalImages] = useState<Record<string, string>>({});
+  const [search, setSearch] = useState("");
+  const [categoryFilter, setCategoryFilter] = useState<string>("All");
+  const [modifiedOnly, setModifiedOnly] = useState(false);
+  const [editingExerciseId, setEditingExerciseId] = useState<string | null>(null);
+  const [createOpen, setCreateOpen] = useState(false);
+  const [savingExercise, setSavingExercise] = useState(false);
+  const [savingImage, setSavingImage] = useState(false);
+
+  useEffect(() => {
+    setLocalOverrides(loadLocalExerciseOverrides());
+    setLocalImages(loadLocalCustomExerciseImages());
+    const syncLocal = () => {
+      setLocalOverrides(loadLocalExerciseOverrides());
+      setLocalImages(loadLocalCustomExerciseImages());
+    };
+    window.addEventListener(EXERCISE_OVERRIDES_EVENT, syncLocal);
+    window.addEventListener(EXERCISE_IMAGES_EVENT, syncLocal);
+    return () => {
+      window.removeEventListener(EXERCISE_OVERRIDES_EVENT, syncLocal);
+      window.removeEventListener(EXERCISE_IMAGES_EVENT, syncLocal);
+    };
+  }, []);
+
+  const mergedOverrides = useMemo(
+    () => mergeExerciseOverrides(siteConfig.overrides, localOverrides),
+    [siteConfig.overrides, localOverrides],
+  );
+
+  const mergedImages = useMemo(
+    () => mergeExerciseImages(imagesQuery.data?.images ?? {}, localImages),
+    [imagesQuery.data?.images, localImages],
+  );
+
+  const exercises = useMemo(
+    () =>
+      buildEffectiveExercises(TRAINING_EXERCISES, {
+        ...siteConfig,
+        overrides: mergedOverrides,
+      }),
+    [siteConfig, mergedOverrides],
+  );
+
+  const deletedBuiltIn = useMemo(
+    () => TRAINING_EXERCISES.filter((ex) => siteConfig.deletedExerciseIds.includes(ex.id)),
+    [siteConfig.deletedExerciseIds],
+  );
+
+  const filteredExercises = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return exercises.filter((ex) => {
+      if (categoryFilter !== "All" && ex.category !== categoryFilter) return false;
+      if (
+        modifiedOnly &&
+        !mergedOverrides[ex.id] &&
+        !mergedImages[ex.id] &&
+        !siteConfig.customExercises.some((c) => c.id === ex.id)
+      ) {
+        return false;
+      }
+      if (!q) return true;
+      return (
+        ex.name.toLowerCase().includes(q) ||
+        ex.primaryMuscles.some((m) => m.toLowerCase().includes(q)) ||
+        ex.equipment.some((eq) => eq.toLowerCase().includes(q)) ||
+        ex.sports.some((sp) => sp.toLowerCase().includes(q)) ||
+        (ex.tags ?? []).some((tag) => tag.toLowerCase().includes(q))
+      );
+    });
+  }, [
+    exercises,
+    search,
+    categoryFilter,
+    modifiedOnly,
+    mergedOverrides,
+    mergedImages,
+    siteConfig.customExercises,
+  ]);
+
+  const editingExercise: ExerciseEntry | null = useMemo(
+    () => exercises.find((ex) => ex.id === editingExerciseId) ?? null,
+    [exercises, editingExerciseId],
+  );
+
+  async function handleSaveOverride(exerciseId: string, override: ExerciseOverride) {
+    setSavingExercise(true);
+    try {
+      const nextLocal = { ...loadLocalExerciseOverrides(), [exerciseId]: override };
+      writeLocalExerciseOverrides(nextLocal);
+      setLocalOverrides(nextLocal);
+      await saveOverrideFn({
+        data: {
+          exerciseId,
+          override,
+          adminToken,
+        },
+      });
+      await queryClient.invalidateQueries({ queryKey: ["exercise-overrides"] });
+      await queryClient.invalidateQueries({ queryKey: ["site-admin-config"] });
+      toast.success("Exercise filters and details updated.");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not save exercise changes.");
+    } finally {
+      setSavingExercise(false);
+    }
+  }
+
+  async function handleResetOverride(exerciseId: string) {
+    setSavingExercise(true);
+    try {
+      const nextLocal = { ...loadLocalExerciseOverrides() };
+      delete nextLocal[exerciseId];
+      writeLocalExerciseOverrides(nextLocal);
+      setLocalOverrides(nextLocal);
+      await resetOverrideFn({
+        data: {
+          exerciseId,
+          adminToken,
+        },
+      });
+      await queryClient.invalidateQueries({ queryKey: ["exercise-overrides"] });
+      await queryClient.invalidateQueries({ queryKey: ["site-admin-config"] });
+      toast.success("Exercise reset to default library values.");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not reset exercise.");
+    } finally {
+      setSavingExercise(false);
+    }
+  }
+
+  async function handleCreateExercise(entry: ExerciseEntry) {
+    setSavingExercise(true);
+    try {
+      const res = await upsertExerciseFn({
+        data: { exercise: entry, adminToken },
+      });
+      writeLocalSiteConfig(res.config);
+      queryClient.setQueryData(["site-admin-config"], res);
+      toast.success(`Added "${entry.name}".`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not add exercise.");
+    } finally {
+      setSavingExercise(false);
+    }
+  }
+
+  async function handleDeleteExercise(exerciseId: string) {
+    setSavingExercise(true);
+    try {
+      const res = await deleteExerciseFn({
+        data: { exerciseId, adminToken },
+      });
+      writeLocalSiteConfig(res.config);
+      queryClient.setQueryData(["site-admin-config"], res);
+      if (editingExerciseId === exerciseId) setEditingExerciseId(null);
+      toast.info("Exercise removed.");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not remove exercise.");
+    } finally {
+      setSavingExercise(false);
+    }
+  }
+
+  async function handleRestoreExercise(exerciseId: string) {
+    setSavingExercise(true);
+    try {
+      const res = await restoreExerciseFn({
+        data: { exerciseId, adminToken },
+      });
+      writeLocalSiteConfig(res.config);
+      queryClient.setQueryData(["site-admin-config"], res);
+      toast.success("Exercise restored.");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not restore exercise.");
+    } finally {
+      setSavingExercise(false);
+    }
+  }
+
+  async function handleAddFilterOption(bucket: keyof CustomFilterOptions, value: string) {
+    const clean = value.trim();
+    if (!clean || siteConfig.customFilters[bucket].includes(clean)) return;
+    const nextFilters: CustomFilterOptions = {
+      ...siteConfig.customFilters,
+      [bucket]: [...siteConfig.customFilters[bucket], clean],
+    };
+    const res = await saveFiltersFn({
+      data: { customFilters: nextFilters, adminToken },
+    });
+    writeLocalSiteConfig(res.config);
+    queryClient.setQueryData(["site-admin-config"], res);
+    toast.success(`Added filter option "${clean}".`);
+  }
+
+  async function handleSaveImage(exerciseId: string, imageDataUrl: string) {
+    setSavingImage(true);
+    try {
+      const nextLocal = { ...loadLocalCustomExerciseImages(), [exerciseId]: imageDataUrl };
+      writeLocalCustomExerciseImages(nextLocal);
+      setLocalImages(nextLocal);
+      await saveImageFn({
+        data: {
+          exerciseId,
+          imageDataUrl,
+          adminToken,
+        },
+      });
+      await queryClient.invalidateQueries({ queryKey: ["custom-exercise-images"] });
+      toast.success("Exercise demonstration image saved.");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not save exercise image.");
+    } finally {
+      setSavingImage(false);
+    }
+  }
+
+  async function handleRemoveImage(exerciseId: string) {
+    setSavingImage(true);
+    try {
+      const nextLocal = {
+        ...loadLocalCustomExerciseImages(),
+        [exerciseId]: EXERCISE_IMAGE_REMOVED_SENTINEL,
+      };
+      writeLocalCustomExerciseImages(nextLocal);
+      setLocalImages(nextLocal);
+      await removeImageFn({
+        data: {
+          exerciseId,
+          adminToken,
+        },
+      });
+      await queryClient.invalidateQueries({ queryKey: ["custom-exercise-images"] });
+      toast.success("Exercise image removed.");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not remove exercise image.");
+    } finally {
+      setSavingImage(false);
+    }
+  }
+
+  return (
+    <div className="mt-8 space-y-6">
+      <div className="rounded-2xl border border-border bg-surface p-5 sm:p-6">
+        <div className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
+          <div>
+            <p className="eyebrow text-brand-amber">Training Library Catalog</p>
+            <h2 className="text-display mt-1 text-2xl text-foreground">
+              Add, Edit, Filter &amp; Remove Exercises ({exercises.length})
+            </h2>
+            <p className="mt-1 text-xs text-muted-foreground">
+              Create new exercises, apply or remove age/sport/equipment/muscle/level filters, edit
+              coaching cues, or remove built-in items.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-3">
+            <label className="inline-flex min-h-10 cursor-pointer items-center gap-2 text-xs text-muted-foreground">
+              <input
+                type="checkbox"
+                checked={modifiedOnly}
+                onChange={(e) => setModifiedOnly(e.target.checked)}
+                className="size-4 accent-brand-amber"
+              />
+              Modified only ({Object.keys(mergedOverrides).length} edited)
+            </label>
+            <Button
+              type="button"
+              variant="hero"
+              size="sm"
+              onClick={() => setCreateOpen(true)}
+              className="gap-1.5"
+            >
+              <Plus className="size-4" aria-hidden="true" />
+              Add New Exercise
+            </Button>
+          </div>
+        </div>
+
+        <div className="mt-4 grid gap-3 sm:grid-cols-[1.4fr_1fr]">
+          <div className="relative">
+            <Search
+              className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
+              aria-hidden="true"
+            />
+            <Input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search exercise name, muscle, sport, equipment, or tag..."
+              className="bg-background pl-9"
+            />
+          </div>
+          <Select value={categoryFilter} onValueChange={setCategoryFilter}>
+            <SelectTrigger className="bg-background">
+              <SelectValue placeholder="All Movement Patterns" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="All">All Movement Patterns</SelectItem>
+              {filterOptions.categories.map((cat) => (
+                <SelectItem key={cat} value={cat}>
+                  {cat}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+
+        {deletedBuiltIn.length > 0 && (
+          <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-border/60 pt-3">
+            <span className="font-mono text-[0.65rem] uppercase tracking-[0.12em] text-muted-foreground">
+              Removed ({deletedBuiltIn.length}):
+            </span>
+            {deletedBuiltIn.map((removed) => (
+              <button
+                key={removed.id}
+                type="button"
+                disabled={savingExercise}
+                onClick={() => void handleRestoreExercise(removed.id)}
+                className="rounded-md border border-border bg-background px-2.5 py-1 text-xs text-muted-foreground hover:border-[#F97316] hover:text-foreground"
+              >
+                Restore: {removed.name}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+
+      <div className="grid gap-3 md:grid-cols-2">
+        {filteredExercises.map((ex) => {
+          const isEdited = Boolean(mergedOverrides[ex.id]);
+          const isCustom = siteConfig.customExercises.some((c) => c.id === ex.id);
+          const hasImage = Boolean(mergedImages[ex.id]);
+          return (
+            <div
+              key={ex.id}
+              className={cn(
+                "flex flex-col justify-between gap-3 rounded-2xl border bg-surface p-4 transition-colors",
+                isEdited || isCustom ? "border-brand-amber/60" : "border-border",
+              )}
+            >
+              <div className="min-w-0">
+                <p className="font-mono text-[0.65rem] uppercase tracking-[0.14em] text-muted-foreground">
+                  <span className="text-brand-amber">{ex.category}</span>
+                  {" · "}
+                  <span>{ex.difficulty}</span>
+                  {isCustom && <span className="text-brand-amber"> · Custom</span>}
+                  {isEdited && <span className="text-brand-orange"> · Edited</span>}
+                  {hasImage && <span className="text-emerald-400"> · Image</span>}
+                </p>
+                <h3 className="mt-1 text-base font-medium text-foreground">{ex.name}</h3>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  Muscles: {ex.primaryMuscles.join(", ")} · Equipment: {ex.equipment.join(", ")}
+                </p>
+                <p className="mt-0.5 text-xs text-muted-foreground">
+                  Sports: {ex.sports.length} · Age groups: {ex.ageGroups?.length ?? 4}
+                  {ex.tags && ex.tags.length > 0 ? ` · Tags: ${ex.tags.join(", ")}` : ""}
+                </p>
+              </div>
+
+              <div className="flex items-center justify-end gap-2 border-t border-border/50 pt-3">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  disabled={savingExercise}
+                  onClick={() => void handleDeleteExercise(ex.id)}
+                  className="min-h-9 gap-1.5 text-destructive hover:text-destructive"
+                >
+                  <Trash2 className="size-3.5" aria-hidden="true" />
+                  Remove
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setEditingExerciseId(ex.id)}
+                  className="min-h-9 gap-1.5 whitespace-nowrap"
+                >
+                  <Pencil className="size-3.5" aria-hidden="true" />
+                  Edit Filters &amp; Content
+                </Button>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      <AdminExerciseEditorDialog
+        open={createOpen || Boolean(editingExercise)}
+        mode={createOpen ? "create" : "edit"}
+        exercise={editingExercise}
+        hasOverride={Boolean(editingExercise && mergedOverrides[editingExercise.id])}
+        saving={savingExercise}
+        customImageUrl={editingExercise ? (mergedImages[editingExercise.id] ?? null) : null}
+        imageBusy={savingImage}
+        availableCategories={filterOptions.categories}
+        availableLevels={filterOptions.levels}
+        availableBodyParts={filterOptions.bodyParts}
+        availableEquipment={filterOptions.equipment}
+        availableSports={filterOptions.sports}
+        availableAgeGroups={filterOptions.ageGroups}
+        onSaveOverride={handleSaveOverride}
+        onCreateExercise={handleCreateExercise}
+        onDeleteExercise={handleDeleteExercise}
+        onAddFilterOption={handleAddFilterOption}
+        onResetOverride={handleResetOverride}
+        onSaveImage={handleSaveImage}
+        onRemoveImage={handleRemoveImage}
+        onClose={() => {
+          setCreateOpen(false);
+          setEditingExerciseId(null);
+        }}
+      />
     </div>
   );
 }

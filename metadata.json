@@ -1,0 +1,5 @@
+{
+  "name": "Auctus Visual Generator",
+  "description": "Private, personal-use internal creator tool for creating, tailoring, and exporting individualized exercise form visuals and manifests for Auctus Performance.",
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

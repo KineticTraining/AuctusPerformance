@@ -17,31 +17,35 @@ import { useAuth } from "@/hooks/use-auth";
 import { supabase } from "@/integrations/supabase/client";
 import { Logo } from "./logo";
 
+import { useAdmin } from "@/hooks/use-admin";
+import { useUiLabels } from "@/hooks/use-site-config";
+
 const navLinkClass =
   "whitespace-nowrap shrink-0 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground data-[status=active]:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring rounded-sm";
 
 const mobileNavLinkClass =
   "flex min-h-11 items-center whitespace-nowrap text-base font-medium text-muted-foreground transition-colors hover:text-foreground data-[status=active]:text-foreground";
 
-const NAV_ITEMS = [
-  { to: "/" as const, label: "Home" },
-  { to: "/training" as const, label: "Training" },
-  { to: "/nutrition" as const, label: "Nutrition" },
-  { to: "/articles" as const, label: "Science" },
-  { to: "/submit" as const, label: "AI Video" },
-  { to: "/pricing" as const, label: "Plans" },
-];
-
-const DESKTOP_NAV_ITEMS = NAV_ITEMS.filter((item) => item.to !== "/");
-
 const mobileTopTabClass =
   "inline-flex min-h-10 shrink-0 items-center whitespace-nowrap border-b-2 border-transparent px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground data-[status=active]:border-brand-amber data-[status=active]:text-foreground";
 
 export function SiteHeader() {
   const { session, ready } = useAuth();
+  const { isAdmin } = useAdmin();
+  const { label } = useUiLabels();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
+
+  const navItems = [
+    { to: "/" as const, label: "Home" },
+    { to: "/training" as const, label: label("nav.training") },
+    { to: "/nutrition" as const, label: label("nav.nutrition") },
+    { to: "/articles" as const, label: label("nav.articles") },
+    { to: "/submit" as const, label: label("nav.aiVideo") },
+    { to: "/pricing" as const, label: label("nav.plans") },
+  ];
+  const desktopNavItems = navItems.filter((item) => item.to !== "/");
 
   async function signOut() {
     await queryClient.cancelQueries();
@@ -59,7 +63,7 @@ export function SiteHeader() {
         </div>
 
         <nav aria-label="Primary" className="hidden items-center gap-6 lg:flex xl:gap-7">
-          {DESKTOP_NAV_ITEMS.map((item) => (
+          {desktopNavItems.map((item) => (
             <Link key={item.to} to={item.to} className={navLinkClass}>
               {item.label}
             </Link>
@@ -69,14 +73,12 @@ export function SiteHeader() {
         <div className="flex shrink-0 items-center gap-2">
           {ready && session ? (
             <>
-              <Button
-                asChild
-                variant="hero"
-                size="sm"
-                className="hidden min-h-10 shrink-0 whitespace-nowrap sm:inline-flex"
-              >
-                <Link to="/contact">Book Call</Link>
-              </Button>
+              {isAdmin && (
+                <span className="hidden items-center gap-1 rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-0.5 text-[0.65rem] font-mono font-medium text-amber-300 sm:inline-flex">
+                  <span className="size-1.5 rounded-full bg-amber-400" />
+                  Admin
+                </span>
+              )}
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <Button
@@ -97,26 +99,34 @@ export function SiteHeader() {
                   </DropdownMenuLabel>
                   <DropdownMenuSeparator />
                   <DropdownMenuItem onSelect={() => navigate({ to: "/training" })}>
-                    Training &amp; Builder
+                    {label("nav.training")} &amp; Builder
                   </DropdownMenuItem>
                   <DropdownMenuItem onSelect={() => navigate({ to: "/dashboard" })}>
                     Video Library
                   </DropdownMenuItem>
                   <DropdownMenuItem onSelect={() => navigate({ to: "/submit" })}>
-                    AI Video
+                    {label("nav.aiVideo")}
                   </DropdownMenuItem>
                   <DropdownMenuItem onSelect={() => navigate({ to: "/nutrition" })}>
-                    Nutrition
+                    {label("nav.nutrition")}
                   </DropdownMenuItem>
                   <DropdownMenuItem onSelect={() => navigate({ to: "/articles" })}>
-                    Latest Science
+                    {label("nav.articles")}
                   </DropdownMenuItem>
                   <DropdownMenuItem onSelect={() => navigate({ to: "/membership" })}>
                     Membership
                   </DropdownMenuItem>
-                  <DropdownMenuItem onSelect={() => navigate({ to: "/admin" })}>
-                    <KeyRound className="size-4" aria-hidden="true" /> Admin Studio
-                  </DropdownMenuItem>
+                  {isAdmin && (
+                    <>
+                      <DropdownMenuSeparator />
+                      <DropdownMenuItem onSelect={() => navigate({ to: "/generator" })}>
+                        <KeyRound className="size-4" aria-hidden="true" /> Visual Generator (Admin)
+                      </DropdownMenuItem>
+                      <DropdownMenuItem onSelect={() => navigate({ to: "/admin" })}>
+                        <KeyRound className="size-4" aria-hidden="true" /> Admin Studio
+                      </DropdownMenuItem>
+                    </>
+                  )}
                   <DropdownMenuSeparator />
                   <DropdownMenuItem onSelect={signOut}>
                     <LogOut className="size-4" aria-hidden="true" /> Sign out
@@ -164,7 +174,7 @@ export function SiteHeader() {
               <div>
                 <SheetTitle className="sr-only">Navigation menu</SheetTitle>
                 <nav aria-label="Mobile drawer" className="mt-10 flex flex-col gap-2">
-                  {NAV_ITEMS.map((item) => (
+                  {navItems.map((item) => (
                     <Link
                       key={item.to}
                       to={item.to}
@@ -188,49 +198,25 @@ export function SiteHeader() {
 
               <div className="space-y-3 border-t border-border pt-6">
                 {session ? (
-                  <>
-                    <Button
-                      asChild
-                      variant="hero"
-                      size="lg"
-                      className="min-h-11 w-full"
-                      onClick={() => setOpen(false)}
-                    >
-                      <Link to="/contact">Book a Call</Link>
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="glass"
-                      size="lg"
-                      className="min-h-11 w-full"
-                      onClick={signOut}
-                    >
-                      Sign out
-                    </Button>
-                  </>
+                  <Button
+                    type="button"
+                    variant="glass"
+                    size="lg"
+                    className="min-h-11 w-full"
+                    onClick={signOut}
+                  >
+                    Sign out
+                  </Button>
                 ) : (
-                  <>
-                    <Button
-                      asChild
-                      variant="hero"
-                      size="lg"
-                      className="min-h-11 w-full"
-                      onClick={() => setOpen(false)}
-                    >
-                      <Link to="/auth" search={{ mode: "signup" }}>
-                        Join Now
-                      </Link>
-                    </Button>
-                    <Button
-                      asChild
-                      variant="glass"
-                      size="lg"
-                      className="min-h-11 w-full"
-                      onClick={() => setOpen(false)}
-                    >
-                      <Link to="/auth">Sign in</Link>
-                    </Button>
-                  </>
+                  <Button
+                    asChild
+                    variant="hero"
+                    size="lg"
+                    className="min-h-11 w-full"
+                    onClick={() => setOpen(false)}
+                  >
+                    <Link to="/">Open Generator Workspace</Link>
+                  </Button>
                 )}
               </div>
             </SheetContent>
@@ -243,7 +229,7 @@ export function SiteHeader() {
         aria-label="Mobile top tabs"
         className="flex h-10 items-center gap-1 overflow-x-auto border-t border-border/50 px-3 lg:hidden"
       >
-        {NAV_ITEMS.map((item) => (
+        {navItems.map((item) => (
           <Link
             key={`mobile-tab-${item.to}`}
             to={item.to}

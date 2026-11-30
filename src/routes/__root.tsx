@@ -17,6 +17,7 @@ import { SiteHeader } from "@/components/site/site-header";
 import { SiteFooter } from "@/components/site/site-footer";
 import { NotFoundPage } from "@/components/site/not-found";
 import { CookieBanner } from "@/components/site/cookie-banner";
+import { DynamicBackdrop } from "@/components/site/dynamic-backdrop";
 
 function NotFoundComponent() {
   return <NotFoundPage />;
@@ -69,14 +70,14 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       {
         name: "description",
         content:
-          "Auctus Performance: understand the science behind athletics and health without wasting time—training progressions, verified nutrition data, latest science, and AI video analysis.",
+          "Understand the science behind athletics and health—without wasting time. Training progressions, verified nutrition data, latest science, and AI video analysis.",
       },
       { name: "author", content: "Auctus Performance" },
       { property: "og:title", content: "Auctus Performance" },
       {
         property: "og:description",
         content:
-          "Athletic training library, verified sports nutrition guide, research hub, and AI movement analysis.",
+          "Understand the science behind athletics and health—without wasting time. Training progressions, verified nutrition data, latest science, and AI video analysis.",
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
@@ -121,6 +122,7 @@ function RootComponent() {
   return (
     <QueryClientProvider client={queryClient}>
       <AuthProvider>
+        <DynamicBackdrop />
         <div className="flex min-h-screen flex-col overflow-x-clip">
           <SiteHeader />
           <main className="min-w-0 flex-1">
